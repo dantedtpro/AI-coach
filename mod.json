@@ -1,0 +1,55 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091"
+	},
+	"id": "tuusuario.gd-ai-coach",
+	"name": "GD AI Coach",
+	"version": "v1.5.0",
+	"developer": "TuNombre",
+	"description": "Multi-language AI coach for Geometry Dash: analyzes official & saved levels, teaches decoration & 2.2 triggers, queries GD Wiki/AREDL/GDDL/Pointercrate, finds Newgrounds songs, and opens IDs in-game with 0% gameplay lag.",
+	"dependencies": {
+		"geode.node-ids": ">=v1.18.0"
+	},
+	"settings": {
+		"api-key": {
+			"type": "string",
+			"name": "Gemini API Key",
+			"description": "Paste your free Google AI Studio API Key (aistudio.google.com). Stored locally only.",
+			"default": ""
+		},
+		"language": {
+			"type": "string",
+			"name": "Language / Idioma",
+			"description": "UI and AI response language (es, en, pt, fr, de). You can also switch it inside the popup.",
+			"default": "es",
+			"one-of": [
+				"es",
+				"en",
+				"pt",
+				"fr",
+				"de"
+			]
+		},
+		"model": {
+			"type": "string",
+			"name": "AI Model",
+			"description": "Gemini model to use (recommended: gemini-2.5-flash).",
+			"default": "gemini-2.5-flash"
+		},
+		"use-google-search": {
+			"type": "bool",
+			"name": "Live Google Search",
+			"description": "Enables live lookups on GD Wiki, AREDL, GDDL, Pointercrate, 2.2 triggers, and Newgrounds.",
+			"default": true
+		},
+		"max-levels": {
+			"type": "int",
+			"name": "Max Levels in Context",
+			"description": "Maximum number of levels (official + Demons + non-Demons) sent to the AI.",
+			"default": 85,
+			"min": 20,
+			"max": 250
+		}
+	}
+}
