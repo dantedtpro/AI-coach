@@ -1,10 +1,9 @@
-# GD AI Coach v1.5.0 (Geode 6.1.0 / GD 2.2091 Windows)
+# GD AI Coach v1.5.1 (Geode 6.1.0 / GD 2.2091 Windows)
 
 Multi-language AI coach & encyclopedia integrated in Geometry Dash with 0% gameplay lag.
 
-## What's New in v1.5.0
-- **5 Languages Built-In (`ES`, `EN`, `PT`, `FR`, `DE`)**: switch languages with one click inside the popup header (`ES`/`EN`/`PT`/`FR`/`DE` button) or in Geode mod settings. Both the UI and the AI responses adapt automatically.
-- **Fixed `TextArea` anchor alignment**: message cards now align cleanly from top-left (`{0, 1}`) so long responses never clip or overlap headers.
-- **Send with `Enter` key**: press `Enter` to send messages immediately without clicking the Send button.
-- **Enhanced text sanitization**: strips 4-byte emojis, markdown headings/asterisks, and Unicode punctuation so `chatFont.fnt` renders cleanly with zero broken glyphs.
-- **Safer Editor integration & fast deterministic ID parser**: uses `LevelEditorLayer::get()` with menu fallbacks and zero-overhead ID extraction for instant "View <ID>" buttons.
+## Fixes in v1.5.1 (Geode v6.1.0 compatibility)
+- Migrated async HTTP requests from deprecated `EventListener<web::WebTask>` to `geode::async::TaskHolder<web::WebResponse>`.
+- Updated `Popup::keyDown` override signature to `keyDown(cocos2d::enumKeyCodes key, double p1)` for GD 2.2091.
+- Fixed `CCDICT_FOREACH` loop control flow in `ProfileScanner.hpp` and direct `int` reads for `m_songID` / `m_audioTrack`.
+- Replaced `menu_selector` casts with `CCMenuItemExt::createSpriteExtra` and silenced `[[nodiscard]]` warnings on `Mod::saveData()`.

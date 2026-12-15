@@ -26,7 +26,7 @@ struct LangStrings {
 	const char* shortBtn;
 	const char* longBtn;
 	const char* copyBtn;
-	const char* viewIdFmt; // "Ver {}"
+	const char* viewIdFmt;
 	const char* inputPlaceholder;
 
 	// Status & notifications
@@ -110,7 +110,7 @@ public:
 	static void setLanguage(AppLang lang) {
 		const char* code = get(lang).code;
 		Mod::get()->setSettingValue<std::string>("language", code);
-		Mod::get()->saveData();
+		(void)Mod::get()->saveData();
 	}
 
 	static const LangStrings& get() {

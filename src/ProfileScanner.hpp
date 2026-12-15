@@ -136,33 +136,33 @@ public:
 			CCDictElement* elem = nullptr;
 			CCDICT_FOREACH(glm->m_mainLevels, elem) {
 				auto level = typeinfo_cast<GJGameLevel*>(elem->getObject());
-				if (!level) continue;
+				if (level) {
+					int id = level->m_levelID.value();
+					int pct = level->m_normalPercent.value();
+					int att = level->m_attempts.value();
+					int stars = level->m_stars.value();
+					bool isOfficialDemon = (id == 14 || id == 18 || id == 20) || (level->m_demon.value() > 0);
 
-				int id = level->m_levelID.value();
-				int pct = level->m_normalPercent.value();
-				int att = level->m_attempts.value();
-				int stars = level->m_stars.value();
-				bool isOfficialDemon = (id == 14 || id == 18 || id == 20) || (level->m_demon.value() > 0);
+					if (pct >= 100) officialDone++;
+					if (pct > 0 || att > 0) {
+						LevelEntry entry {
+							id,
+							level->m_levelName,
+							pct,
+							att,
+							stars,
+							isOfficialDemon,
+							isOfficialDemon ? 3 : 0,
+							level->m_levelLength,
+							true
+						};
 
-				if (pct >= 100) officialDone++;
-				if (pct <= 0 && att <= 0) continue;
-
-				LevelEntry entry {
-					id,
-					level->m_levelName,
-					pct,
-					att,
-					stars,
-					isOfficialDemon,
-					isOfficialDemon ? 3 : 0,
-					level->m_levelLength,
-					true
-				};
-
-				officialLevels.push_back(entry);
-				if (isOfficialDemon) {
-					if (pct >= 100) demonsCompleted.push_back(entry);
-					else demonsProgress.push_back(entry);
+						officialLevels.push_back(entry);
+						if (isOfficialDemon) {
+							if (pct >= 100) demonsCompleted.push_back(entry);
+							else demonsProgress.push_back(entry);
+						}
+					}
 				}
 			}
 		}
@@ -172,32 +172,32 @@ public:
 			CCDictElement* elem = nullptr;
 			CCDICT_FOREACH(glm->m_onlineLevels, elem) {
 				auto level = typeinfo_cast<GJGameLevel*>(elem->getObject());
-				if (!level) continue;
+				if (level) {
+					int pct = level->m_normalPercent.value();
+					int att = level->m_attempts.value();
+					int stars = level->m_stars.value();
+					bool isDemon = (level->m_demon.value() > 0) || (stars == 10);
 
-				int pct = level->m_normalPercent.value();
-				int att = level->m_attempts.value();
-				int stars = level->m_stars.value();
-				bool isDemon = (level->m_demon.value() > 0) || (stars == 10);
+					if (pct > 0 || att >= 20) {
+						LevelEntry entry {
+							level->m_levelID.value(),
+							level->m_levelName,
+							pct,
+							att,
+							stars,
+							isDemon,
+							level->m_demonDifficulty,
+							level->m_levelLength,
+							false
+						};
 
-				if (pct <= 0 && att < 20) continue;
-
-				LevelEntry entry {
-					level->m_levelID.value(),
-					level->m_levelName,
-					pct,
-					att,
-					stars,
-					isDemon,
-					level->m_demonDifficulty,
-					level->m_levelLength,
-					false
-				};
-
-				if (isDemon) {
-					if (pct >= 100) demonsCompleted.push_back(entry);
-					else demonsProgress.push_back(entry);
-				} else {
-					nonDemons.push_back(entry);
+						if (isDemon) {
+							if (pct >= 100) demonsCompleted.push_back(entry);
+							else demonsProgress.push_back(entry);
+						} else {
+							nonDemons.push_back(entry);
+						}
+					}
 				}
 			}
 		}
@@ -305,8 +305,8 @@ public:
 			ctx.active = true;
 			ctx.id = editor->m_level->m_levelID.value();
 			ctx.name = editor->m_level->m_levelName;
-			ctx.editorSongID = editor->m_level->m_songID.value();
-			ctx.editorAudioTrack = editor->m_level->m_audioTrack.value();
+			ctx.editorSongID = editor->m_level->m_songID;
+			ctx.editorAudioTrack = editor->m_level->m_audioTrack;
 		}
 		return ctx;
 	}

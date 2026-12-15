@@ -4,6 +4,7 @@
 #include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
 #include <Geode/binding/GJSearchObject.hpp>
 #include <Geode/binding/LevelBrowserLayer.hpp>
 #include <matjson.hpp>
@@ -31,7 +32,7 @@ protected:
 	CCMenuItemSpriteExtra* m_rescanBtn = nullptr;
 	CCMenuItemSpriteExtra* m_clearBtn = nullptr;
 	LoadingCircle* m_loading = nullptr;
-	EventListener<web::WebTask> m_listener;
+	geode::async::TaskHolder<web::WebResponse> m_listener;
 	std::vector<ChatMessage> m_history;
 	LevelFocusContext m_levelFocus;
 	bool m_isWaiting = false;
@@ -118,7 +119,7 @@ protected:
 		return cleaned;
 	}
 
-	// Parser deterministico rapido (sin regex pesado) para detectar hasta 2 IDs de nivel (ej. "ID: 35448607")
+	// Parser deterministico rapido para detectar hasta 2 IDs de nivel (ej. "ID: 35448607")
 	static std::vector<int> extractLevelIDs(const std::string& text) {
 		std::vector<int> ids;
 		std::set<int> seen;
@@ -253,31 +254,41 @@ protected:
 
 		auto sendSpr = ButtonSprite::create("Enviar", "goldFont.fnt", "GJ_button_01.png", 0.7f);
 		sendSpr->setScale(0.72f);
-		m_sendBtn = CCMenuItemSpriteExtra::create(sendSpr, this, menu_selector(AIChatPopup::onSend));
+		m_sendBtn = CCMenuItemExt::createSpriteExtra(sendSpr, [this](CCObject* sender) {
+			this->onSend(sender);
+		});
 		m_sendBtn->setPosition({ size.width - 53.f, 32.f });
 		ctrlMenu->addChild(m_sendBtn);
 
 		auto langSpr = ButtonSprite::create("ES", "goldFont.fnt", "GJ_button_04.png", 0.50f);
 		langSpr->setScale(0.44f);
-		m_langBtn = CCMenuItemSpriteExtra::create(langSpr, this, menu_selector(AIChatPopup::onCycleLanguage));
+		m_langBtn = CCMenuItemExt::createSpriteExtra(langSpr, [this](CCObject* sender) {
+			this->onCycleLanguage(sender);
+		});
 		m_langBtn->setPosition({ size.width - 178.f, size.height - 21.f });
 		ctrlMenu->addChild(m_langBtn);
 
 		auto modeSpr = ButtonSprite::create("Largo", "goldFont.fnt", "GJ_button_05.png", 0.50f);
 		modeSpr->setScale(0.44f);
-		m_modeBtn = CCMenuItemSpriteExtra::create(modeSpr, this, menu_selector(AIChatPopup::onToggleMode));
+		m_modeBtn = CCMenuItemExt::createSpriteExtra(modeSpr, [this](CCObject* sender) {
+			this->onToggleMode(sender);
+		});
 		m_modeBtn->setPosition({ size.width - 134.f, size.height - 21.f });
 		ctrlMenu->addChild(m_modeBtn);
 
 		auto rescanSpr = ButtonSprite::create("Rescan", "goldFont.fnt", "GJ_button_04.png", 0.50f);
 		rescanSpr->setScale(0.44f);
-		m_rescanBtn = CCMenuItemSpriteExtra::create(rescanSpr, this, menu_selector(AIChatPopup::onRescan));
+		m_rescanBtn = CCMenuItemExt::createSpriteExtra(rescanSpr, [this](CCObject* sender) {
+			this->onRescan(sender);
+		});
 		m_rescanBtn->setPosition({ size.width - 86.f, size.height - 21.f });
 		ctrlMenu->addChild(m_rescanBtn);
 
 		auto clearSpr = ButtonSprite::create("Limpiar", "goldFont.fnt", "GJ_button_06.png", 0.50f);
 		clearSpr->setScale(0.44f);
-		m_clearBtn = CCMenuItemSpriteExtra::create(clearSpr, this, menu_selector(AIChatPopup::onClearHistory));
+		m_clearBtn = CCMenuItemExt::createSpriteExtra(clearSpr, [this](CCObject* sender) {
+			this->onClearHistory(sender);
+		});
 		m_clearBtn->setPosition({ size.width - 38.f, size.height - 21.f });
 		ctrlMenu->addChild(m_clearBtn);
 
@@ -288,14 +299,14 @@ protected:
 		return true;
 	}
 
-	void keyDown(enumKeyCodes key) override {
-		if (key == KEY_Enter) {
+	void keyDown(cocos2d::enumKeyCodes key, double p1) override {
+		if (key == cocos2d::KEY_Enter) {
 			if (!m_isWaiting && m_input && !m_input->getString().empty()) {
 				this->onSend(nullptr);
 				return;
 			}
 		}
-		Popup::keyDown(key);
+		Popup::keyDown(key, p1);
 	}
 
 	void applyLocalization() {
@@ -408,7 +419,7 @@ protected:
 			}));
 		}
 		Mod::get()->setSavedValue("chat-history", arr);
-		Mod::get()->saveData();
+		(void)Mod::get()->saveData();
 	}
 
 	void scrollToBottom() {
@@ -565,7 +576,7 @@ protected:
 	void onToggleMode(CCObject*) {
 		m_conciseMode = !m_conciseMode;
 		Mod::get()->setSavedValue("concise-mode", m_conciseMode);
-		Mod::get()->saveData();
+		(void)Mod::get()->saveData();
 
 		const auto& L = I18n::get();
 		updateButtonSprite(m_modeBtn, m_conciseMode ? L.shortBtn : L.longBtn, "GJ_button_05.png", 0.50f, 0.44f);
@@ -600,9 +611,11 @@ protected:
 			L.cancelBtn, L.deleteBtn,
 			[this](auto, bool btn2) {
 				if (btn2) {
+					m_listener.cancel();
+					this->setBusy(false);
 					m_history.clear();
 					Mod::get()->setSavedValue("chat-history", matjson::Value::array());
-					Mod::get()->saveData();
+					(void)Mod::get()->saveData();
 					this->loadHistory();
 					this->refreshMessages();
 					Notification::create(I18n::get().clearedNotice, NotificationIcon::Success)->show();
@@ -725,24 +738,29 @@ protected:
 			model, apiKey
 		);
 
-		m_listener.bind([this](web::WebTask::Event* e) {
-			if (web::WebResponse* res = e->getValue()) {
+		web::WebRequest req;
+		req.header("Content-Type", "application/json");
+		req.bodyJSON(payload);
+
+		m_listener.spawn(
+			req.post(url),
+			[this](web::WebResponse res) {
 				this->setBusy(false);
 				const auto& L = I18n::get();
-				if (!res->ok()) {
+				if (!res.ok()) {
 					std::string errDetail = "check API Key, model, or connection.";
-					if (auto errJson = res->json()) {
+					if (auto errJson = res.json()) {
 						auto msg = errJson.unwrap()["error"]["message"].asString();
 						if (msg && !msg.unwrap().empty()) {
 							errDetail = msg.unwrap();
 						}
 					}
-					m_history.push_back({ "model", fmt::format(fmt::runtime(L.errHttpFmt), res->code(), errDetail) });
+					m_history.push_back({ "model", fmt::format(fmt::runtime(L.errHttpFmt), res.code(), errDetail) });
 					this->refreshMessages();
 					return;
 				}
 
-				auto jsonRes = res->json();
+				auto jsonRes = res.json();
 				if (!jsonRes) {
 					m_history.push_back({ "model", L.errReadJson });
 					this->refreshMessages();
@@ -770,15 +788,8 @@ protected:
 				m_history.push_back({ "model", reply });
 				this->saveHistory();
 				this->refreshMessages();
-			} else if (e->isCancelled()) {
-				this->setBusy(false);
 			}
-		});
-
-		web::WebRequest req;
-		req.header("Content-Type", "application/json");
-		req.bodyJSON(payload);
-		m_listener.setFilter(req.post(url));
+		);
 	}
 
 public:

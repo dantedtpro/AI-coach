@@ -18,11 +18,9 @@ class $modify(AICoachMenuLayer, MenuLayer) {
 			auto btnSpr = ButtonSprite::create("AI", "goldFont.fnt", "GJ_button_01.png", 0.8f);
 			btnSpr->setScale(0.75f);
 
-			auto btn = CCMenuItemSpriteExtra::create(
-				btnSpr,
-				this,
-				menu_selector(AICoachMenuLayer::onOpenAICoach)
-			);
+			auto btn = CCMenuItemExt::createSpriteExtra(btnSpr, [](CCObject*) {
+				AIChatPopup::create()->show();
+			});
 			btn->setID("ai-coach-menu-btn"_spr);
 
 			menu->addChild(btn);
@@ -30,10 +28,6 @@ class $modify(AICoachMenuLayer, MenuLayer) {
 		}
 
 		return true;
-	}
-
-	void onOpenAICoach(CCObject*) {
-		AIChatPopup::create()->show();
 	}
 };
 
@@ -45,11 +39,10 @@ class $modify(AICoachLevelInfoLayer, LevelInfoLayer) {
 			auto btnSpr = ButtonSprite::create("AI", "goldFont.fnt", "GJ_button_01.png", 0.8f);
 			btnSpr->setScale(0.70f);
 
-			auto btn = CCMenuItemSpriteExtra::create(
-				btnSpr,
-				this,
-				menu_selector(AICoachLevelInfoLayer::onOpenLevelAI)
-			);
+			auto btn = CCMenuItemExt::createSpriteExtra(btnSpr, [this](CCObject*) {
+				auto ctx = ProfileScanner::fromLevel(this->m_level);
+				AIChatPopup::create(ctx)->show();
+			});
 			btn->setID("ai-coach-level-btn"_spr);
 
 			menu->addChild(btn);
@@ -57,11 +50,6 @@ class $modify(AICoachLevelInfoLayer, LevelInfoLayer) {
 		}
 
 		return true;
-	}
-
-	void onOpenLevelAI(CCObject*) {
-		auto ctx = ProfileScanner::fromLevel(this->m_level);
-		AIChatPopup::create(ctx)->show();
 	}
 };
 
@@ -77,11 +65,10 @@ class $modify(AICoachEditorPauseLayer, EditorPauseLayer) {
 			auto btnSpr = ButtonSprite::create("AI", "goldFont.fnt", "GJ_button_01.png", 0.7f);
 			btnSpr->setScale(0.65f);
 
-			auto btn = CCMenuItemSpriteExtra::create(
-				btnSpr,
-				this,
-				menu_selector(AICoachEditorPauseLayer::onOpenEditorAI)
-			);
+			auto btn = CCMenuItemExt::createSpriteExtra(btnSpr, [this](CCObject*) {
+				auto ed = LevelEditorLayer::get() ? LevelEditorLayer::get() : this->m_editorLayer;
+				AIChatPopup::create(ProfileScanner::fromEditor(ed))->show();
+			});
 			btn->setID("ai-coach-editor-btn"_spr);
 
 			targetMenu->addChild(btn);
@@ -89,10 +76,5 @@ class $modify(AICoachEditorPauseLayer, EditorPauseLayer) {
 		}
 
 		return true;
-	}
-
-	void onOpenEditorAI(CCObject*) {
-		auto editor = LevelEditorLayer::get() ? LevelEditorLayer::get() : this->m_editorLayer;
-		AIChatPopup::create(ProfileScanner::fromEditor(editor))->show();
 	}
 };
