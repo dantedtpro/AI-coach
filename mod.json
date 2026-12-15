@@ -5,7 +5,7 @@
 	},
 	"id": "tuusuario.gd-ai-coach",
 	"name": "GD AI Coach",
-	"version": "v1.5.1",
+	"version": "v1.5.2",
 	"developer": "TuNombre",
 	"description": "Multi-language AI coach for Geometry Dash: analyzes official & saved levels, teaches decoration & 2.2 triggers, queries GD Wiki/AREDL/GDDL/Pointercrate, finds Newgrounds songs, and opens IDs in-game with 0% gameplay lag.",
 	"dependencies": {

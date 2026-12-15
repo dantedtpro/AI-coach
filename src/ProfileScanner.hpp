@@ -52,6 +52,20 @@ protected:
 	inline static int s_otherLevels = 0;
 	inline static int s_officialCompleted = 0;
 
+	template <typename F>
+	static void forEachLevelInDict(CCDictionary* dict, F&& fn) {
+		if (!dict || dict->count() == 0) return;
+		if (dict->m_eDictType == kCCDictInt) {
+			for (auto [k, level] : CCDictionaryExt<int, GJGameLevel*>(dict)) {
+				if (level) fn(level);
+			}
+		} else if (dict->m_eDictType == kCCDictStr) {
+			for (auto [k, level] : CCDictionaryExt<gd::string, GJGameLevel*>(dict)) {
+				if (level) fn(level);
+			}
+		}
+	}
+
 public:
 	static std::string demonDiffName(int d) {
 		switch (d) {
@@ -132,75 +146,63 @@ public:
 		int officialDone = 0;
 
 		// 1. Niveles oficiales (Stereo Madness -> Dash, Clubstep, ToE2, Deadlocked, etc.)
-		if (glm->m_mainLevels) {
-			CCDictElement* elem = nullptr;
-			CCDICT_FOREACH(glm->m_mainLevels, elem) {
-				auto level = typeinfo_cast<GJGameLevel*>(elem->getObject());
-				if (level) {
-					int id = level->m_levelID.value();
-					int pct = level->m_normalPercent.value();
-					int att = level->m_attempts.value();
-					int stars = level->m_stars.value();
-					bool isOfficialDemon = (id == 14 || id == 18 || id == 20) || (level->m_demon.value() > 0);
+		forEachLevelInDict(glm->m_mainLevels, [&](GJGameLevel* level) {
+			int id = level->m_levelID.value();
+			int pct = level->m_normalPercent.value();
+			int att = level->m_attempts.value();
+			int stars = level->m_stars.value();
+			bool isOfficialDemon = (id == 14 || id == 18 || id == 20) || (level->m_demon.value() > 0);
 
-					if (pct >= 100) officialDone++;
-					if (pct > 0 || att > 0) {
-						LevelEntry entry {
-							id,
-							level->m_levelName,
-							pct,
-							att,
-							stars,
-							isOfficialDemon,
-							isOfficialDemon ? 3 : 0,
-							level->m_levelLength,
-							true
-						};
+			if (pct >= 100) officialDone++;
+			if (pct > 0 || att > 0) {
+				LevelEntry entry {
+					id,
+					level->m_levelName,
+					pct,
+					att,
+					stars,
+					isOfficialDemon,
+					isOfficialDemon ? 3 : 0,
+					level->m_levelLength,
+					true
+				};
 
-						officialLevels.push_back(entry);
-						if (isOfficialDemon) {
-							if (pct >= 100) demonsCompleted.push_back(entry);
-							else demonsProgress.push_back(entry);
-						}
-					}
+				officialLevels.push_back(entry);
+				if (isOfficialDemon) {
+					if (pct >= 100) demonsCompleted.push_back(entry);
+					else demonsProgress.push_back(entry);
 				}
 			}
-		}
+		});
 
 		// 2. Niveles online guardados (Saved Levels)
-		if (glm->m_onlineLevels) {
-			CCDictElement* elem = nullptr;
-			CCDICT_FOREACH(glm->m_onlineLevels, elem) {
-				auto level = typeinfo_cast<GJGameLevel*>(elem->getObject());
-				if (level) {
-					int pct = level->m_normalPercent.value();
-					int att = level->m_attempts.value();
-					int stars = level->m_stars.value();
-					bool isDemon = (level->m_demon.value() > 0) || (stars == 10);
+		forEachLevelInDict(glm->m_onlineLevels, [&](GJGameLevel* level) {
+			int pct = level->m_normalPercent.value();
+			int att = level->m_attempts.value();
+			int stars = level->m_stars.value();
+			bool isDemon = (level->m_demon.value() > 0) || (stars == 10);
 
-					if (pct > 0 || att >= 20) {
-						LevelEntry entry {
-							level->m_levelID.value(),
-							level->m_levelName,
-							pct,
-							att,
-							stars,
-							isDemon,
-							level->m_demonDifficulty,
-							level->m_levelLength,
-							false
-						};
+			if (pct > 0 || att >= 20) {
+				LevelEntry entry {
+					level->m_levelID.value(),
+					level->m_levelName,
+					pct,
+					att,
+					stars,
+					isDemon,
+					level->m_demonDifficulty,
+					level->m_levelLength,
+					false
+				};
 
-						if (isDemon) {
-							if (pct >= 100) demonsCompleted.push_back(entry);
-							else demonsProgress.push_back(entry);
-						} else {
-							nonDemons.push_back(entry);
-						}
-					}
+				if (isDemon) {
+					if (pct >= 100) demonsCompleted.push_back(entry);
+					else demonsProgress.push_back(entry);
+				} else {
+					nonDemons.push_back(entry);
 				}
 			}
-		}
+		});
 
 		auto demonSorter = [](const LevelEntry& a, const LevelEntry& b) {
 			int wa = demonDiffWeight(a.demonDiff);

@@ -453,7 +453,7 @@ protected:
 		constexpr float padX = 8.f;
 		constexpr float padY = 6.f;
 
-		// Anchor {0.f, 1.f} en TextArea::create para que las lineas crezcan hacia abajo sin cortarse
+		// GD 2.2091 requiere 8 argumentos en TextArea::create (ultimo parametro: int maxEmoji)
 		auto area = TextArea::create(
 			cleanText,
 			"chatFont.fnt",
@@ -461,7 +461,8 @@ protected:
 			cardWidth - padX * 2.f,
 			{ 0.f, 1.f },
 			12.f,
-			false
+			false,
+			0
 		);
 		area->setColor(isUser ? ccColor3B{ 215, 242, 255 } : ccColor3B{ 245, 245, 245 });
 
@@ -714,23 +715,28 @@ protected:
 			if (msgText.size() > 2200) {
 				msgText = msgText.substr(0, 2200) + "...";
 			}
+			auto msgParts = matjson::Value::array();
+			msgParts.push(matjson::makeObject({ { "text", msgText } }));
 			contents.push(matjson::makeObject({
 				{ "role", m_history[i].role },
-				{ "parts", matjson::Value::array({ matjson::makeObject({ { "text", msgText } }) }) }
+				{ "parts", msgParts }
 			}));
 		}
 
+		auto sysParts = matjson::Value::array();
+		sysParts.push(matjson::makeObject({ { "text", systemPrompt } }));
+
 		auto payload = matjson::makeObject({
 			{ "system_instruction", matjson::makeObject({
-				{ "parts", matjson::Value::array({ matjson::makeObject({ { "text", systemPrompt } }) }) }
+				{ "parts", sysParts }
 			})},
 			{ "contents", contents }
 		});
 
 		if (useSearch) {
-			payload["tools"] = matjson::Value::array({
-				matjson::makeObject({ { "google_search", matjson::makeObject({}) } })
-			});
+			auto toolsArr = matjson::Value::array();
+			toolsArr.push(matjson::makeObject({ { "google_search", matjson::makeObject({}) } }));
+			payload["tools"] = toolsArr;
 		}
 
 		std::string url = fmt::format(
