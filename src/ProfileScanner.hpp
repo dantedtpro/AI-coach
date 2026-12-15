@@ -55,13 +55,18 @@ protected:
 	template <typename F>
 	static void forEachLevelInDict(CCDictionary* dict, F&& fn) {
 		if (!dict || dict->count() == 0) return;
-		if (dict->m_eDictType == kCCDictInt) {
-			for (auto [k, level] : CCDictionaryExt<int, GJGameLevel*>(dict)) {
-				if (level) fn(level);
+		CCArray* keys = dict->allKeys();
+		if (!keys) return;
+		for (unsigned int i = 0; i < keys->count(); ++i) {
+			CCObject* keyObj = keys->objectAtIndex(i);
+			CCObject* valObj = nullptr;
+			if (auto strKey = typeinfo_cast<CCString*>(keyObj)) {
+				valObj = dict->objectForKey(strKey->getCString());
+			} else if (auto intKey = typeinfo_cast<CCInteger*>(keyObj)) {
+				valObj = dict->objectForKey(intKey->getValue());
 			}
-		} else if (dict->m_eDictType == kCCDictStr) {
-			for (auto [k, level] : CCDictionaryExt<gd::string, GJGameLevel*>(dict)) {
-				if (level) fn(level);
+			if (auto level = typeinfo_cast<GJGameLevel*>(valObj)) {
+				fn(level);
 			}
 		}
 	}
