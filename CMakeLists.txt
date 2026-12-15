@@ -3,11 +3,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(GDAICoach VERSION 1.5.3)
+project(GDCoach VERSION 2.0.0)
 
-file(GLOB_RECURSE SOURCES
-	src/*.cpp
-)
+file(GLOB_RECURSE SOURCES src/*.cpp)
 
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
 

@@ -3,53 +3,66 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"id": "tuusuario.gd-ai-coach",
-	"name": "GD AI Coach",
-	"version": "v1.5.3",
-	"developer": "TuNombre",
-	"description": "Multi-language AI coach for Geometry Dash: analyzes official & saved levels, teaches decoration & 2.2 triggers, queries GD Wiki/AREDL/GDDL/Pointercrate, finds Newgrounds songs, and opens IDs in-game with 0% gameplay lag.",
+	"id": "CHANGE-ME.gd-coach",
+	"name": "GD Coach",
+	"version": "v2.0.0",
+	"developer": "CHANGE-ME",
+	"description": "An in-game coach for Geometry Dash that needs no account and no API key: real level recommendations from AREDL/Pointercrate based on your progress, level analysis, and an offline guide to triggers, decoration, the editor, practice and nerves. Optional online AI.",
+	"repository": "https://github.com/CHANGE-ME/gd-coach",
+	"tags": ["utility", "interface", "editor"],
 	"dependencies": {
 		"geode.node-ids": ">=v1.18.0"
 	},
 	"settings": {
-		"api-key": {
-			"type": "string",
-			"name": "Gemini API Key",
-			"description": "Paste your free Google AI Studio API Key (aistudio.google.com). Stored locally only.",
-			"default": ""
-		},
 		"language": {
 			"type": "string",
-			"name": "Language / Idioma",
-			"description": "UI and AI response language (es, en, pt, fr, de). You can also switch it inside the popup.",
-			"default": "es",
-			"one-of": [
-				"es",
-				"en",
-				"pt",
-				"fr",
-				"de"
-			]
+			"name": "Language",
+			"description": "Interface language. Auto uses your system language. Questions are answered in the language you write them in.",
+			"default": "auto",
+			"one-of": ["auto", "es", "en", "pt", "fr", "de"]
 		},
-		"model": {
-			"type": "string",
-			"name": "AI Model",
-			"description": "Gemini model to use (recommended: gemini-2.5-flash).",
-			"default": "gemini-2.5-flash"
-		},
-		"use-google-search": {
+		"online-enabled": {
 			"type": "bool",
-			"name": "Live Google Search",
-			"description": "Enables live lookups on GD Wiki, AREDL, GDDL, Pointercrate, 2.2 triggers, and Newgrounds.",
+			"name": "Allow online brain",
+			"description": "Lets GD Coach use an online AI for open-ended questions. You are asked once before anything is sent. Off = fully local.",
 			"default": true
 		},
-		"max-levels": {
+		"share-profile": {
+			"type": "bool",
+			"name": "Share a profile summary with the online brain",
+			"description": "Sends only totals (demons, stars) and the approximate rank of your hardest Extreme. Never names, account or keys.",
+			"default": false
+		},
+		"concise": {
+			"type": "bool",
+			"name": "Short online answers",
+			"description": "Ask the online brain for brief answers.",
+			"default": false
+		},
+		"timeout-seconds": {
 			"type": "int",
-			"name": "Max Levels in Context",
-			"description": "Maximum number of levels (official + Demons + non-Demons) sent to the AI.",
-			"default": 85,
-			"min": 20,
-			"max": 250
+			"name": "Online timeout (seconds)",
+			"default": 25,
+			"min": 8,
+			"max": 90
+		},
+		"brain-endpoint": {
+			"type": "string",
+			"name": "Custom endpoint (advanced)",
+			"description": "OpenAI-compatible chat completions URL, e.g. a local Ollama: http://localhost:11434/v1/chat/completions. Leave empty to use the one built into the mod.",
+			"default": ""
+		},
+		"brain-model": {
+			"type": "string",
+			"name": "Custom model (advanced)",
+			"description": "Model name for the custom endpoint. Leave empty for the default.",
+			"default": ""
+		},
+		"brain-token": {
+			"type": "string",
+			"name": "Custom token (advanced)",
+			"description": "Optional bearer token for the custom endpoint. Stored locally in plain text; leave empty if you do not need one.",
+			"default": ""
 		}
 	}
 }

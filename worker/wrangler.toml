@@ -1,0 +1,15 @@
+name = "gd-coach-proxy"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+UPSTREAM_URL = "https://YOUR-PROVIDER/v1/chat/completions"
+MODEL = "your-model-name"
+LIMIT_PER_MIN = "12"
+
+# Optional rate limiting (create with: wrangler kv namespace create RATE)
+# [[kv_namespaces]]
+# binding = "RATE"
+# id = "..."
+#
+# Set the secret with:  wrangler secret put UPSTREAM_KEY

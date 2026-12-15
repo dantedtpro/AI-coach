@@ -2,79 +2,62 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/LevelInfoLayer.hpp>
 #include <Geode/modify/EditorPauseLayer.hpp>
-#include "AIChatPopup.hpp"
+#include "ui/CoachPopup.hpp"
 
 using namespace geode::prelude;
 
-// PERFORMANCE NOTE:
-// PlayLayer and GJBaseGameLayer are NEVER hooked.
-// While playing any level, this mod uses 0% CPU and 0% network.
+// PERFORMANCE: PlayLayer and GJBaseGameLayer are never hooked. While you play a level this mod costs nothing.
+// Nothing is scanned or requested until the popup is opened.
 
-class $modify(AICoachMenuLayer, MenuLayer) {
-	bool init() {
-		if (!MenuLayer::init()) return false;
-
-		if (auto menu = this->getChildByID("right-side-menu")) {
-			auto btnSpr = ButtonSprite::create("AI", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-			btnSpr->setScale(0.75f);
-
-			auto btn = CCMenuItemExt::createSpriteExtra(btnSpr, [](CCObject*) {
-				AIChatPopup::create()->show();
-			});
-			btn->setID("ai-coach-menu-btn"_spr);
-
-			menu->addChild(btn);
-			menu->updateLayout();
-		}
-
-		return true;
-	}
+class $modify(CoachMenuLayer, MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        if (auto menu = this->getChildByID("right-side-menu")) {
+            auto spr = ButtonSprite::create("Coach", "goldFont.fnt", "GJ_button_01.png", 0.7f);
+            spr->setScale(0.7f);
+            auto btn = CCMenuItemExt::createSpriteExtra(spr, [](CCObject*) { CoachPopup::open(); });
+            btn->setID("coach-menu-btn"_spr);
+            menu->addChild(btn);
+            menu->updateLayout();
+        }
+        return true;
+    }
 };
 
-class $modify(AICoachLevelInfoLayer, LevelInfoLayer) {
-	bool init(GJGameLevel* level, bool challenge) {
-		if (!LevelInfoLayer::init(level, challenge)) return false;
-
-		if (auto menu = this->getChildByID("left-side-menu")) {
-			auto btnSpr = ButtonSprite::create("AI", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-			btnSpr->setScale(0.70f);
-
-			auto btn = CCMenuItemExt::createSpriteExtra(btnSpr, [this](CCObject*) {
-				auto ctx = ProfileScanner::fromLevel(this->m_level);
-				AIChatPopup::create(ctx)->show();
-			});
-			btn->setID("ai-coach-level-btn"_spr);
-
-			menu->addChild(btn);
-			menu->updateLayout();
-		}
-
-		return true;
-	}
+class $modify(CoachLevelInfoLayer, LevelInfoLayer) {
+    bool init(GJGameLevel* level, bool challenge) {
+        if (!LevelInfoLayer::init(level, challenge)) return false;
+        if (auto menu = this->getChildByID("left-side-menu")) {
+            auto spr = ButtonSprite::create("Coach", "goldFont.fnt", "GJ_button_01.png", 0.7f);
+            spr->setScale(0.62f);
+            auto btn = CCMenuItemExt::createSpriteExtra(spr, [this](CCObject*) {
+                CoachPopup::open(profile::fromLevel(this->m_level));
+            });
+            btn->setID("coach-level-btn"_spr);
+            menu->addChild(btn);
+            menu->updateLayout();
+        }
+        return true;
+    }
 };
 
-class $modify(AICoachEditorPauseLayer, EditorPauseLayer) {
-	bool init(LevelEditorLayer* editor) {
-		if (!EditorPauseLayer::init(editor)) return false;
-
-		CCNode* targetMenu = this->getChildByID("guidelines-menu");
-		if (!targetMenu) targetMenu = this->getChildByID("info-menu");
-		if (!targetMenu) targetMenu = this->getChildByID("small-actions-menu");
-
-		if (targetMenu) {
-			auto btnSpr = ButtonSprite::create("AI", "goldFont.fnt", "GJ_button_01.png", 0.7f);
-			btnSpr->setScale(0.65f);
-
-			auto btn = CCMenuItemExt::createSpriteExtra(btnSpr, [this](CCObject*) {
-				auto ed = LevelEditorLayer::get() ? LevelEditorLayer::get() : this->m_editorLayer;
-				AIChatPopup::create(ProfileScanner::fromEditor(ed))->show();
-			});
-			btn->setID("ai-coach-editor-btn"_spr);
-
-			targetMenu->addChild(btn);
-			targetMenu->updateLayout();
-		}
-
-		return true;
-	}
+class $modify(CoachEditorPauseLayer, EditorPauseLayer) {
+    bool init(LevelEditorLayer* editor) {
+        if (!EditorPauseLayer::init(editor)) return false;
+        CCNode* target = this->getChildByID("guidelines-menu");
+        if (!target) target = this->getChildByID("info-menu");
+        if (!target) target = this->getChildByID("small-actions-menu");
+        if (target) {
+            auto spr = ButtonSprite::create("Coach", "goldFont.fnt", "GJ_button_01.png", 0.6f);
+            spr->setScale(0.6f);
+            auto btn = CCMenuItemExt::createSpriteExtra(spr, [this](CCObject*) {
+                auto ed = LevelEditorLayer::get() ? LevelEditorLayer::get() : this->m_editorLayer;
+                CoachPopup::open(profile::fromEditor(ed));
+            });
+            btn->setID("coach-editor-btn"_spr);
+            target->addChild(btn);
+            target->updateLayout();
+        }
+        return true;
+    }
 };

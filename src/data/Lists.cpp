@@ -1,0 +1,172 @@
+#include "Lists.hpp"
+#include "Profile.hpp"
+#include "../util/Text.hpp"
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <unordered_map>
+
+using namespace geode::prelude;
+
+namespace lists {
+namespace {
+
+struct Store {
+    State st = State::Idle;
+    std::vector<ListLevel> v;
+    std::unordered_map<int, size_t> idx;
+};
+
+Store& store(ListId id) {
+    static Store a, p;
+    return id == ListId::AREDL ? a : p;
+}
+
+bool parse(matjson::Value root, ListId which, std::vector<ListLevel>& out) {
+    if (root.isObject()) {
+        matjson::Value inner = root["data"];
+        if (!inner.isArray()) inner = root["levels"];
+        root = inner;
+    }
+    if (!root.isArray()) return false;
+    auto arr = root.asArray();
+    if (!arr) return false;
+    for (auto& item : arr.unwrap()) {
+        if (!item.isObject()) continue;
+        ListLevel l;
+        l.list = which;
+        l.gdId = static_cast<int>(item["level_id"].asInt().unwrapOr(0));
+        l.pos = static_cast<int>(item["position"].asInt().unwrapOr(0));
+        l.name = item["name"].asString().unwrapOr("");
+        if (l.gdId <= 0 || l.pos <= 0 || l.name.empty()) continue;
+        l.folded = txt::join(txt::tokens(l.name), " ");
+        l.points = item["points"].asDouble().unwrapOr(0.0);
+        if (auto t = item["gddl_tier"].asDouble()) {
+            l.hasTier = true;
+            l.tier = t.unwrap();
+        }
+        l.twoPlayer = item["two_player"].asBool().unwrapOr(false);
+        std::string status = txt::fold(item["status"].asString().unwrapOr(""));
+        l.legacy = item["legacy"].asBool().unwrapOr(false) || status.find("legacy") != std::string::npos;
+        auto tags = item["tags"];
+        if (tags.isArray()) {
+            if (auto ta = tags.asArray()) {
+                for (auto& t : ta.unwrap()) {
+                    if (auto s = t.asString()) l.tags.push_back(txt::fold(s.unwrap()));
+                }
+            }
+        }
+        out.push_back(std::move(l));
+    }
+    std::sort(out.begin(), out.end(), [](auto const& a, auto const& b) { return a.pos < b.pos; });
+    return !out.empty();
+}
+
+} // namespace
+
+State state(ListId id) { return store(id).st; }
+std::vector<ListLevel> const& all(ListId id) { return store(id).v; }
+
+void abortLoading() {
+    for (auto id : {ListId::AREDL, ListId::PC}) {
+        auto& s = store(id);
+        if (s.st == State::Loading) s.st = State::Idle;
+    }
+}
+
+void load(ListId id, Holder& holder, std::function<void(bool)> cb) {
+    auto& s = store(id);
+    if (s.st == State::Loading || s.st == State::Ready) return;
+    s.st = State::Loading;
+
+    std::string url = id == ListId::AREDL
+        ? "https://api.aredl.net/v2/api/aredl/levels"
+        : "https://pointercrate.com/api/v2/demons/listed/?limit=100";
+
+    web::WebRequest req;
+    req.header("Accept", "application/json");
+    holder.spawn(req.get(url), [id, cb](web::WebResponse res) {
+        auto& st = store(id);
+        auto fail = [&] { st.st = State::Failed; if (cb) cb(false); };
+        if (!res.ok()) return fail();
+        auto js = res.json();
+        if (!js) return fail();
+        std::vector<ListLevel> out;
+        if (!parse(js.unwrap(), id, out)) return fail();
+        st.v = std::move(out);
+        st.idx.clear();
+        for (size_t i = 0; i < st.v.size(); ++i) st.idx.emplace(st.v[i].gdId, i);
+        st.st = State::Ready;
+        if (cb) cb(true);
+    });
+}
+
+ListLevel const* byIdIn(ListId id, int gdId) {
+    auto& s = store(id);
+    auto it = s.idx.find(gdId);
+    return it == s.idx.end() ? nullptr : &s.v[it->second];
+}
+
+ListLevel const* byId(int gdId) {
+    if (auto* l = byIdIn(ListId::AREDL, gdId)) return l;
+    return byIdIn(ListId::PC, gdId);
+}
+
+bool isKnown(int gdId) { return byId(gdId) != nullptr; }
+
+ListLevel const* byName(std::string const& foldedQuery) {
+    std::string padded = " " + txt::join(txt::tokens(foldedQuery), " ") + " ";
+    ListLevel const* best = nullptr;
+    for (auto id : {ListId::AREDL, ListId::PC}) {
+        for (auto const& l : store(id).v) {
+            if (l.folded.size() < 4) continue;
+            if (best && l.folded.size() <= best->folded.size()) continue;
+            if (padded.find(" " + l.folded + " ") != std::string::npos) best = &l;
+        }
+    }
+    return best;
+}
+
+ListLevel const* hardestCompleted(ListId id) {
+    for (auto const& l : store(id).v) {            // sorted by position: first completed is the hardest
+        if (profile::completed(l.gdId)) return &l;
+    }
+    return nullptr;
+}
+
+int countCompleted(ListId id, int topN) {
+    int n = 0;
+    for (auto const& l : store(id).v) {
+        if (l.pos > topN) break;
+        if (profile::completed(l.gdId)) ++n;
+    }
+    return n;
+}
+
+std::vector<std::string> tagVocabulary() {
+    std::set<std::string> v;
+    for (auto const& l : store(ListId::AREDL).v)
+        for (auto const& t : l.tags) v.insert(t);
+    return {v.begin(), v.end()};
+}
+
+void gddl(Holder& holder, int gdId, std::function<void(bool, double, double, bool)> cb) {
+    web::WebRequest req;
+    req.header("Accept", "application/json");
+    std::string url = "https://gdladder.com/api/levels/" + std::to_string(gdId);
+    holder.spawn(req.get(url), [cb](web::WebResponse res) {
+        if (!res.ok()) return cb(false, 0, 0, false);
+        auto js = res.json();
+        if (!js) return cb(false, 0, 0, false);
+        auto v = js.unwrap();
+        if (!v.isObject()) return cb(false, 0, 0, false);
+        auto rating = v["Rating"].asDouble();
+        if (!rating) rating = v["rating"].asDouble();
+        if (!rating) return cb(false, 0, 0, false);
+        auto enj = v["Enjoyment"].asDouble();
+        if (!enj) enj = v["enjoyment"].asDouble();
+        cb(true, std::round(rating.unwrap()), enj ? enj.unwrap() : 0.0, static_cast<bool>(enj));
+    });
+}
+
+} // namespace lists
