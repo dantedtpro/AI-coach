@@ -19,7 +19,7 @@ When you open the mod from a downloaded level, it also reads the level string of
 
 ## Performance
 
-The mod **never hooks `PlayLayer` or `GJBaseGameLayer**`. While you're actually playing a level, it does zero scanning and zero network requests, so your FPS stays untouched.
+The mod never hooks `PlayLayer` or `GJBaseGameLayer`. While you're actually playing a level, it does zero scanning and zero network requests, so your FPS stays untouched.
 
 ## Online AI & Privacy
 
