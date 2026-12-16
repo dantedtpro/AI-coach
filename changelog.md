@@ -12,3 +12,6 @@
 - Gamemodes, dual, mini, speed and mirror portals read from the level string (offline, any downloaded level).
 - Full completed-levels list from GameStatsManager (counts by demon tier, hardest cached demons).
 - Attempts for completed levels (cached only).
+- Non-Listworthy sheet reader (fun/short/tier/skills filters) and free keyless AI endpoint fallbacks.
+- Keyless web search (DuckDuckGo) for songs/Newgrounds questions, results given to the AI as unverified context.
+- Discover tab: Non-Listworthy source (fun/short/long/browse). Backend endpoint chain refactor.

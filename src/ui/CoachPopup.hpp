@@ -52,6 +52,8 @@ protected:
     void respondLocal(LocalAnswer const& la, std::string const& question, bool canOnline);
     void askConsent(std::string const& question, LocalAnswer const& la);
     void onConsent(bool yes);
+    void buildDiscoverNlw(cocos2d::CCMenu* menu, float top);
+    void sendAsk(int rid, std::string const& question, LocalAnswer const& la);
     void startOnline(std::string const& question, LocalAnswer const& la);
     void finishOnline(int reqId, bool ok, std::string out);
     void startGddl(int id, Lang lang);
@@ -110,11 +112,12 @@ protected:
 
     // discover / library state
     ListId m_dSrc = ListId::AREDL;
+    bool m_dNlw = false;   // Discover shows the Non-Listworthy sheet instead of AREDL/Pointercrate
     int m_dMode = 0;       // 0 step up, 1 same, 2 warm-up, 3 browse
     int m_dStart = 1;
     int m_libCat = -1;
     KbEntry const* m_libEntry = nullptr;
 
     std::vector<std::function<void()>> m_deferred;
-    lists::Holder m_chatHolder, m_listHolderA, m_listHolderP, m_gddlHolder;
+    lists::Holder m_chatHolder, m_listHolderA, m_listHolderP, m_gddlHolder, m_nlwHolder, m_searchHolder;
 };

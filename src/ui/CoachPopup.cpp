@@ -1,4 +1,6 @@
 #include "CoachPopup.hpp"
+#include "../data/NlwNet.hpp"
+#include "../data/WebSearchNet.hpp"
 #include "../brain/Backend.hpp"
 #include "../util/Settings.hpp"
 #include "../util/Text.hpp"
@@ -68,6 +70,7 @@ void CoachPopup::open(LevelFocus focus) {
 
 CoachPopup::~CoachPopup() {
     lists::abortLoading();
+    if (nlw::state() == nlw::State::Loading) nlw::setState(nlw::State::Idle);
     saveHistory();
     (void)Mod::get()->saveData();
 }
@@ -212,6 +215,7 @@ void CoachPopup::rebuild() {
 void CoachPopup::startListsLoad() {
     lists::load(ListId::AREDL, m_listHolderA, [this](bool) { this->onListsChanged(); });
     lists::load(ListId::PC, m_listHolderP, [this](bool) { this->onListsChanged(); });
+    nlw::load(m_nlwHolder, [this](bool) { this->onListsChanged(); });
 }
 
 void CoachPopup::onListsChanged() {
@@ -513,7 +517,7 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     ctx.onlineAvailable = online;
     LocalAnswer la = router::answer(text, ctx);
 
-    bool wantOnline = online && (forceOnline || la.confidence < 0.55f);
+    bool wantOnline = online && (forceOnline || la.confidence < 0.55f || websearch::wants(text));
     if (!wantOnline) {
         respondLocal(la, text, online);
         return;
@@ -576,7 +580,19 @@ void CoachPopup::startOnline(std::string const& question, LocalAnswer const& la)
     m_pendingLocal = la;
     int rid = ++m_reqId;
     setWaiting(true);
+    if (websearch::wants(question)) {            // songs / Newgrounds / "search the web": add unverified web results as context
+        websearch::run(m_searchHolder, websearch::makeQuery(question), [this, rid, question, la](bool ok, std::vector<SearchHit> hits) {
+            if (rid != m_reqId || !m_waiting) return;
+            LocalAnswer la2 = la;
+            if (ok) la2.grounding += "\nWEB RESULTS (unverified, from a web search):\n" + websearch::format(hits);
+            this->sendAsk(rid, question, la2);
+        });
+        return;
+    }
+    sendAsk(rid, question, la);
+}
 
+void CoachPopup::sendAsk(int rid, std::string const& question, LocalAnswer const& la) {
     std::vector<Turn> turns;
     std::vector<ChatMessage const*> recent;
     for (auto const& m : m_history) if (m.kind != ChatMessage::Kind::Consent) recent.push_back(&m);
@@ -694,13 +710,17 @@ void CoachPopup::buildDiscover() {
     m_content->addChild(menu);
 
     float top = Y0 + CH - 12.f;
-    makeButton(menu, m_dSrc == ListId::AREDL ? "AREDL" : "Pointercrate", "GJ_button_05.png", 0.5f, 0.6f, {X0 + 46.f, top}, [this] {
+    makeButton(menu, m_dNlw ? "NLW" : (m_dSrc == ListId::AREDL ? "AREDL" : "Pointercrate"), "GJ_button_05.png", 0.5f, 0.6f, {X0 + 46.f, top}, [this] {
         this->defer([this] {
-            m_dSrc = m_dSrc == ListId::AREDL ? ListId::PC : ListId::AREDL;
+            if (m_dNlw) { m_dNlw = false; m_dSrc = ListId::AREDL; }
+            else if (m_dSrc == ListId::AREDL) m_dSrc = ListId::PC;
+            else m_dNlw = true;
             m_dStart = 1;
+            m_dMode = 0;
             rebuild();
         });
     });
+    if (m_dNlw) { buildDiscoverNlw(menu, top); return; }
     S modeKeys[4] = {S::D_NEXT, S::D_SAME, S::D_WARM, S::D_BROWSE};
     for (int i = 0; i < 4; ++i) {
         makeButton(menu, tr(modeKeys[i], m_ui), m_dMode == i ? "GJ_button_01.png" : "GJ_button_04.png", 0.5f, 0.6f,
@@ -777,6 +797,80 @@ void CoachPopup::buildDiscover() {
         int id = l->gdId;
         makeButton(rm, txt::trim(trf(S::BTN_OPEN_FMT, m_ui, {""})), "GJ_button_04.png", 0.5f, 0.5f, {rowW - 34.f, rowH / 2.f},
                    [this, id] { this->openLevel(id); });
+        m_scroll->m_contentLayer->addChild(row);
+    }
+    m_content->addChild(m_scroll);
+    m_scroll->m_contentLayer->updateLayout();
+    m_scroll->moveToTop();
+}
+
+// Non-Listworthy sheet browser: fun / short / long / browse. No IDs in the sheet, so rows have no "Open" button.
+void CoachPopup::buildDiscoverNlw(CCMenu* menu, float top) {
+    S keys[4] = {S::D_NLW_FUN, S::D_NLW_SHORT, S::D_NLW_LONG, S::D_BROWSE};
+    for (int i = 0; i < 4; ++i) {
+        makeButton(menu, tr(keys[i], m_ui), m_dMode == i ? "GJ_button_01.png" : "GJ_button_04.png", 0.5f, 0.6f,
+                   {X0 + 128.f + i * 66.f, top}, [this, i] {
+                       this->defer([this, i] { m_dMode = i; m_dStart = 1; rebuild(); });
+                   });
+    }
+    float listTop = top - 18.f;
+    if (m_dMode == 3) {
+        makeButton(menu, "-20", "GJ_button_04.png", 0.5f, 0.55f, {X0 + 30.f, top - 26.f}, [this] {
+            this->defer([this] { m_dStart = std::max(1, m_dStart - 20); rebuild(); });
+        });
+        makeButton(menu, "+20", "GJ_button_04.png", 0.5f, 0.55f, {X0 + 90.f, top - 26.f}, [this] {
+            this->defer([this] { if (m_dStart + 20 <= (int)nlw::all().size()) m_dStart += 20; rebuild(); });
+        });
+        listTop = top - 40.f;
+    }
+    float listH = listTop - Y0;
+    if (nlw::state() != nlw::State::Ready) {
+        bool failed = nlw::state() == nlw::State::Failed;
+        m_content->addChild(makeLabel(failed ? tr(S::N_FAIL, m_ui) : tr(S::LISTS_LOADING, m_ui), "chatFont.fnt", 0.6f, {X0 + CW / 2.f, Y0 + CH / 2.f}));
+        if (failed || nlw::state() == nlw::State::Idle) {
+            makeButton(menu, tr(S::BTN_REFRESH, m_ui), "GJ_button_01.png", 0.6f, 0.6f, {X0 + CW / 2.f, Y0 + CH / 2.f - 28.f}, [this] {
+                this->defer([this] { nlw::setState(nlw::State::Idle); nlw::load(m_nlwHolder, [this](bool) { this->onListsChanged(); }); rebuild(); });
+            });
+        }
+        return;
+    }
+    std::vector<NlwLevel const*> rows;
+    if (m_dMode == 3) {
+        auto const& all = nlw::all();
+        for (int i = m_dStart - 1; i < (int)all.size() && i < m_dStart + 19; ++i) rows.push_back(&all[i]);
+    } else {
+        NlwQuery q; q.n = 30;
+        if (m_dMode == 0) q.minEnjoyment = 70;
+        if (m_dMode == 1) q.maxLenSec = 75;
+        if (m_dMode == 2) q.minLenSec = 150;
+        rows = nlw::query(q);
+    }
+    auto bg = CCLayerColor::create({0, 0, 0, 105}, CW, listH);
+    bg->setPosition({X0, Y0});
+    m_content->addChild(bg);
+    if (rows.empty()) {
+        m_content->addChild(makeLabel(tr(S::D_EMPTY, m_ui), "chatFont.fnt", 0.7f, {X0 + CW / 2.f, Y0 + listH / 2.f}));
+        return;
+    }
+    m_scroll = ScrollLayer::create({CW - 8.f, listH - 4.f});
+    m_scroll->ignoreAnchorPointForPosition(false);
+    m_scroll->setAnchorPoint({0.5f, 0.5f});
+    m_scroll->setPosition({X0 + CW / 2.f, Y0 + listH / 2.f});
+    auto layout = ColumnLayout::create();
+    layout->setAxisReverse(true);
+    layout->setAxisAlignment(AxisAlignment::End);
+    layout->setAutoGrowAxis(listH - 4.f);
+    layout->setGap(3.f);
+    m_scroll->m_contentLayer->setLayout(layout);
+    for (auto* l : rows) {
+        constexpr float rowW = CW - 12.f, rowH = 28.f;
+        auto row = CCNode::create();
+        row->setContentSize({rowW, rowH});
+        row->addChild(CCLayerColor::create(ccColor4B{28, 32, 46, 150}, rowW, rowH));
+        row->addChild(makeLabel(txt::truncateUtf8(l->name, 28) + "  - " + txt::truncateUtf8(l->creator, 22), "chatFont.fnt", 0.55f, {8.f, rowH - 8.f}, {0.f, 0.5f}));
+        row->addChild(makeLabel(txt::truncateUtf8(l->tier + " | " + l->skillsRaw, 60), "chatFont.fnt", 0.42f, {8.f, 7.f}, {0.f, 0.5f}));
+        std::string right = (l->lengthText.empty() ? "?" : l->lengthText) + "   enj " + (l->enjoyment >= 0 ? std::to_string(l->enjoyment) : "?");
+        row->addChild(makeLabel(right, "chatFont.fnt", 0.55f, {rowW - 8.f, rowH / 2.f}, {1.f, 0.5f}));
         m_scroll->m_contentLayer->addChild(row);
     }
     m_content->addChild(m_scroll);

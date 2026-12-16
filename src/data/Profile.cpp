@@ -1,5 +1,6 @@
 #include "Profile.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <unordered_map>
 
 using namespace geode::prelude;

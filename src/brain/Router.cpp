@@ -1,3 +1,4 @@
+#include "../data/Nlw.hpp"
 #include "Router.hpp"
 #include "Knowledge.hpp"
 #include "../util/Text.hpp"
@@ -304,6 +305,40 @@ std::string kbGrounding(std::vector<KbHit> const& hits, Lang L) {
     return g;
 }
 
+// Non-Listworthy sheet: filters from the question (tier, skills/tags, fun, short/long).
+bool nlwIntent(std::vector<std::string> const& toks, std::string const& padded, bool recWords) {
+    bool named = hasPhrase(padded, {"non listworthy", "non list worthy", "nonlistworthy", "no listworthy", "no list worthy", "nlw", "fuera de la lista"});
+    bool fun = hasPre(toks, {"divert", "fun", "enjoy", "disfrut", "entreten", "amusant", "spass"});
+    return named || (fun && recWords);
+}
+
+void nlwAnswer(std::vector<std::string> const& toks, std::string const& padded, LocalAnswer& a, std::string& data) {
+    Lang L = a.lang;
+    if (nlw::state() != nlw::State::Ready) {
+        a.text = trf(nlw::state() == nlw::State::Failed ? S::N_FAIL : S::N_WAIT, L, {});
+        return;
+    }
+    NlwQuery q;
+    for (auto const& t : nlw::tiers()) if (padded.find(" " + t + " ") != std::string::npos && t.size() > q.tier.size()) q.tier = t;
+    if (q.tier.empty()) {
+        if (hasPre(toks, {"principiante", "beginner", "debutant", "anfanger", "iniciante"})) q.tier = "beginner";
+        else if (hasPre(toks, {"facil", "easy", "facile", "leicht", "facil"})) q.tier = "easy";
+    }
+    for (auto const& k : nlw::skillVocabulary()) if (padded.find(" " + k + " ") != std::string::npos) q.skills.push_back(k);
+    if (hasPre(toks, {"divert", "fun", "enjoy", "disfrut", "entreten", "mejor", "best", "amusant", "spass"})) q.minEnjoyment = 70;
+    if (hasPre(toks, {"cort", "short", "brev", "curt", "kurz"})) q.maxLenSec = 75;
+    if (hasPre(toks, {"larg", "long", "lang", "comprido"})) q.minLenSec = 150;
+    auto r = nlw::query(q);
+    if (r.empty()) { a.text = trf(S::N_NONE, L, {}); return; }
+    a.text = trf(S::N_HEAD, L, {}) + "\n";
+    for (auto const* l : r) {
+        std::string line = trf(S::N_ITEM_FMT, L, {l->name, l->creator, l->tier, l->lengthText.empty() ? "?" : l->lengthText,
+                                                   l->enjoyment >= 0 ? I(l->enjoyment) : "?", l->skillsRaw});
+        a.text += line + "\n";
+        data += line + "\n";
+    }
+}
+
 } // namespace
 
 std::string profileText(ProfileSnapshot const& p, Lang L) {
@@ -362,6 +397,14 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
                     (hasPre(toks, {"jug", "jueg", "play", "jog", "jou", "spiel"}) && hasPre(toks, {"ahora", "next", "sigui", "proxim", "now", "agora", "maintenant", "prochain", "jetzt", "nachst", "naechst", "nuevo", "new", "hardest"})) ||
                     hasPhrase(padded, {"next level", "siguiente nivel", "proximo nivel", "nivel nuevo"}) ||
                     (hasPre(toks, {"nivel", "level", "niveau", "demon"}) && hasPre(toks, {"facil", "easy", "dificil", "harder", "easier", "top", "tier"}) && hasPre(toks, {"dame", "give", "quiero", "want", "busca", "find", "show", "muestra", "need", "necesito"}));
+
+    // 0) community "Non-Listworthy" sheet (fun / short / skill / tier filters)
+    if (nlwIntent(toks, padded, recWords)) {
+        nlwAnswer(toks, padded, a, data);
+        a.confidence = 0.95f;
+        a.grounding = "NON-LISTWORTHY SHEET LEVELS (verified, no IDs):\n" + data;
+        return a;
+    }
 
     // 1) a specific level (on screen, by ID or by name)
     if (wantsThisLevel || !ids.empty() || named) {

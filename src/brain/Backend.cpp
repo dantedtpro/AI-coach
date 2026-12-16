@@ -1,4 +1,5 @@
 #include "Backend.hpp"
+#include <memory>
 #include "../util/Text.hpp"
 #include "../util/Settings.hpp"
 
@@ -37,7 +38,7 @@ std::string stripThink(std::string s) {
 } // namespace
 
 bool available() {
-    return Mod::get()->getSettingValue<bool>("online-enabled") && !config().url.empty();
+    return Mod::get()->getSettingValue<bool>("online-enabled");   // keyless fallbacks always exist
 }
 
 std::string systemPrompt(Lang lang, bool concise, std::string const& grounding, LevelFocus const& f, std::string const& profileSummary) {
@@ -52,6 +53,8 @@ std::string systemPrompt(Lang lang, bool concise, std::string const& grounding, 
         "- The DATA block below is verified and authoritative. Use it first.\n"
         "- NEVER invent level IDs, ranks, creators or verifiers. Only mention a level ID if it appears in DATA or the player's message. "
         "If you are not sure of a fact, say so.\n"
+        "- WEB RESULTS inside DATA come from a web search and may be wrong or irrelevant. For songs or artists only suggest ones that appear there \n"
+        "or that you are sure exist, and tell the player to verify on Newgrounds. Never invent song names, artists or links.\n"
         "- If the question is not about Geometry Dash, answer in one or two lines and steer back.\n";
     if (f.active) {
         p += "Context: the player is looking at ";
@@ -65,51 +68,89 @@ std::string systemPrompt(Lang lang, bool concise, std::string const& grounding, 
     return p;
 }
 
-void ask(lists::Holder& holder, std::string system, std::vector<Turn> turns, std::function<void(bool, std::string)> cb) {
-    auto cfg = config();
-    if (cfg.url.empty()) return cb(false, "no endpoint");
+namespace {
+struct Ep { std::string url, model, token; };
 
-    auto msgs = matjson::Value::array();
-    msgs.push(matjson::makeObject({{"role", "system"}, {"content", system}}));
-    for (auto const& t : turns)
-        msgs.push(matjson::makeObject({{"role", t.role}, {"content", txt::truncateUtf8(t.text, 1800)}}));
-    auto body = matjson::makeObject({{"messages", msgs}, {"temperature", 0.4}, {"max_tokens", 800}, {"stream", false}});
-    if (!cfg.model.empty()) body["model"] = cfg.model;
+// Order: player's custom endpoint, the author's proxy, then free keyless fallbacks (community services: they can
+// disappear or change without notice; if every one fails the UI falls back to the local brain). VERIFY endpoints.
+std::vector<Ep> endpoints() {
+    auto c = config();
+    std::vector<Ep> v;
+    auto custom = txt::trim(Mod::get()->getSettingValue<std::string>("brain-endpoint"));
+    if (!custom.empty()) v.push_back({custom, c.model, c.token});
+    else if (!c.url.empty()) v.push_back({c.url, c.model, c.token});
+    static const Ep kFallbacks[] = {
+        {"https://text.pollinations.ai/openai", "openai", ""},
+    };
+    for (auto const& e : kFallbacks) v.push_back(e);
+    return v;
+}
 
-    web::WebRequest req;
-    req.header("Content-Type", "application/json");
-    if (!cfg.token.empty()) req.header("Authorization", "Bearer " + cfg.token);
-    req.bodyJSON(body);
+} // namespace
 
-    holder.spawn(req.post(cfg.url), [cb](web::WebResponse res) {
-        auto json = res.json();
-        if (!res.ok()) {
-            std::string msg = "HTTP " + std::to_string(res.code());
-            if (json) {
-                auto v = json.unwrap();
-                if (v.isObject()) {
-                    auto e = v["error"];
-                    if (e.isObject()) { if (auto m = e["message"].asString()) msg += ": " + txt::truncateUtf8(m.unwrap(), 160); }
-                    else if (auto s = e.asString()) msg += ": " + txt::truncateUtf8(s.unwrap(), 160);
+namespace {
+// Tries each endpoint in order; every attempt is spawned on the caller's holder (cancelled when the popup dies).
+struct Chain : std::enable_shared_from_this<Chain> {
+    std::vector<Ep> eps;
+    matjson::Value msgs;
+    lists::Holder* holder = nullptr;
+    std::function<void(bool, std::string)> cb;
+
+    void run(size_t i, std::string lastErr) {
+        if (i >= eps.size()) return cb(false, lastErr.empty() ? "no endpoint" : lastErr);
+        auto const& ep = eps[i];
+        auto body = matjson::makeObject({{"messages", msgs}, {"temperature", 0.4}, {"max_tokens", 800}, {"stream", false}});
+        if (!ep.model.empty()) body["model"] = ep.model;
+        web::WebRequest req;
+        req.header("Content-Type", "application/json");
+        if (!ep.token.empty()) req.header("Authorization", "Bearer " + ep.token);
+        req.bodyJSON(body);
+        auto self = shared_from_this();
+        holder->spawn(req.post(ep.url), [self, i](web::WebResponse res) {
+            auto next = [&](std::string err) { self->run(i + 1, std::move(err)); };
+            auto json = res.json();
+            if (!res.ok()) {
+                std::string msg = "HTTP " + std::to_string(res.code());
+                if (json) {
+                    auto v = json.unwrap();
+                    if (v.isObject()) {
+                        auto e = v["error"];
+                        if (e.isObject()) { if (auto m = e["message"].asString()) msg += ": " + txt::truncateUtf8(m.unwrap(), 160); }
+                        else if (auto s = e.asString()) msg += ": " + txt::truncateUtf8(s.unwrap(), 160);
+                    }
                 }
+                return next(msg);
             }
-            return cb(false, msg);
-        }
-        if (!json) return cb(false, "invalid JSON");
-        auto data = json.unwrap();
-        if (!data.isObject()) return cb(false, "unexpected response");
-        auto choices = data["choices"];
-        if (!choices.isArray()) return cb(false, "no choices");
-        auto first = choices[0];
-        if (!first.isObject()) return cb(false, "no choices");
-        auto message = first["message"];
-        if (!message.isObject()) return cb(false, "no message");
-        auto content = message["content"].asString();
-        if (!content) return cb(false, "empty reply");
-        std::string out = txt::sanitizeForChat(stripThink(content.unwrap()));
-        if (out.empty()) return cb(false, "empty reply");
-        cb(true, txt::truncateUtf8(out, 3500));
-    });
+            if (!json) return next("invalid JSON");
+            auto data = json.unwrap();
+            if (!data.isObject()) return next("unexpected response");
+            auto choices = data["choices"];
+            if (!choices.isArray()) return next("no choices");
+            auto first = choices[0];
+            if (!first.isObject()) return next("no choices");
+            auto message = first["message"];
+            if (!message.isObject()) return next("no message");
+            auto content = message["content"].asString();
+            if (!content) return next("empty reply");
+            std::string out = txt::sanitizeForChat(stripThink(content.unwrap()));
+            if (out.empty()) return next("empty reply");
+            self->cb(true, txt::truncateUtf8(out, 3500));
+        });
+    }
+};
+} // namespace
+
+void ask(lists::Holder& holder, std::string system, std::vector<Turn> turns, std::function<void(bool, std::string)> cb) {
+    auto chain = std::make_shared<Chain>();
+    chain->eps = endpoints();
+    if (chain->eps.empty()) return cb(false, "no endpoint");
+    chain->msgs = matjson::Value::array();
+    chain->msgs.push(matjson::makeObject({{"role", "system"}, {"content", system}}));
+    for (auto const& t : turns)
+        chain->msgs.push(matjson::makeObject({{"role", t.role}, {"content", txt::truncateUtf8(t.text, 1800)}}));
+    chain->holder = &holder;
+    chain->cb = std::move(cb);
+    chain->run(0, "");
 }
 
 } // namespace brain
