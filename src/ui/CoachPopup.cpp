@@ -354,8 +354,8 @@ CCNode* CoachPopup::createCard(ChatMessage const& msg) {
     std::string clean = isUser ? msg.text : txt::sanitizeForChat(msg.text);
 
     constexpr float cardW = 384.f, headerH = 16.f, padX = 8.f, padY = 5.f;
-    auto area = SimpleTextArea::create(clean, "chatFont.fnt", 0.62f, cardW - padX * 2.f);
-    area->setColor(isUser ? ccColor4B{215, 242, 255, 255} : ccColor4B{245, 245, 245, 255});
+    auto area = TextArea::create(clean, "chatFont.fnt", 0.62f, cardW - padX * 2.f, {0.f, 1.f}, 12.f, false, 0);
+    area->setColor(isUser ? ccColor3B{215, 242, 255} : ccColor3B{245, 245, 245});
     float textH = std::max(12.f, area->getContentHeight());
     float totalH = headerH + textH + padY * 2.f;
 
