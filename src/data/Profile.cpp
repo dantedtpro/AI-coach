@@ -142,3 +142,21 @@ std::string difficultyName(LevelFocus const& f) {
 }
 
 } // namespace profile
+
+namespace profile {
+LevelProgress progressFor(int id) {
+    LevelProgress r;
+    if (id <= 0) return r;
+    r.completed = completed(id);
+    if (auto* glm = GameLevelManager::sharedState()) {
+        forEachLevel(glm->m_onlineLevels, [&](GJGameLevel* l) {
+            if (l->m_levelID.value() != id) return;
+            r.inCache = true;
+            r.percent = l->m_normalPercent.value();
+            r.attempts = l->m_attempts.value();
+            if (r.percent >= 100) r.completed = true;
+        });
+    }
+    return r;
+}
+}

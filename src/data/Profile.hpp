@@ -37,6 +37,8 @@ struct LevelFocus {
 
 namespace profile {
 ProfileSnapshot scan();                       // reads GameStatsManager + local level cache
+struct LevelProgress { bool inCache = false, completed = false; int percent = 0, attempts = 0; };
+LevelProgress progressFor(int gdLevelId);        // player's own best % and attempts (cached levels only)
 bool completed(int gdLevelId);                // true if the account completed that online level
 LevelFocus fromLevel(GJGameLevel* level);
 LevelFocus fromEditor(LevelEditorLayer* editor);

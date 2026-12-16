@@ -15,3 +15,5 @@
 - Non-Listworthy sheet reader (fun/short/tier/skills filters) and free keyless AI endpoint fallbacks.
 - Keyless web search (DuckDuckGo) for songs/Newgrounds questions, results given to the AI as unverified context.
 - Discover tab: Non-Listworthy source (fun/short/long/browse). Backend endpoint chain refactor.
+- Chat: removed preset prompts, fixed overlapping messages and tab buttons, shows your progress/attempts on a level, AI answers general questions.
+- Level report shows EDEL enjoyment and NLW tier; best-effort AREDL tag names.

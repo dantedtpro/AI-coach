@@ -103,9 +103,11 @@ void CoachPopup::defer(std::function<void()> fn) {
 }
 
 void CoachPopup::runDeferred(float) {
-    auto work = std::move(m_deferred);
-    m_deferred.clear();
-    for (auto& f : work) f();
+    while (!m_deferred.empty()) {          // a deferred fn may defer more; scheduleOnce would drop those
+        auto work = std::move(m_deferred);
+        m_deferred.clear();
+        for (auto& f : work) f();
+    }
 }
 
 void CoachPopup::tick(float dt) {
@@ -213,7 +215,10 @@ void CoachPopup::rebuild() {
 }
 
 void CoachPopup::startListsLoad() {
-    lists::load(ListId::AREDL, m_listHolderA, [this](bool) { this->onListsChanged(); });
+    lists::load(ListId::AREDL, m_listHolderA, [this](bool ok) {
+        this->onListsChanged();
+        if (ok) lists::loadTags(m_listHolderA, [this](bool) { this->onListsChanged(); });
+    });
     lists::load(ListId::PC, m_listHolderP, [this](bool) { this->onListsChanged(); });
     nlw::load(m_nlwHolder, [this](bool) { this->onListsChanged(); });
 }
@@ -293,15 +298,15 @@ void CoachPopup::saveHistory() {
 // ------------------------------------------------------------------------------------------------
 
 void CoachPopup::buildChat() {
-    float scrollH = CH - 60.f;
+    float scrollH = CH - 40.f;
     auto bg = CCLayerColor::create({0, 0, 0, 105}, CW, scrollH);
-    bg->setPosition({X0, Y0 + 60.f});
+    bg->setPosition({X0, Y0 + 40.f});
     m_content->addChild(bg);
 
     m_scroll = ScrollLayer::create({CW - 8.f, scrollH - 4.f});
     m_scroll->ignoreAnchorPointForPosition(false);
     m_scroll->setAnchorPoint({0.5f, 0.5f});
-    m_scroll->setPosition({X0 + CW / 2.f, Y0 + 60.f + scrollH / 2.f});
+    m_scroll->setPosition({X0 + CW / 2.f, Y0 + 40.f + scrollH / 2.f});
     auto layout = ColumnLayout::create();
     layout->setAxisReverse(true);
     layout->setAxisAlignment(AxisAlignment::End);
@@ -314,42 +319,6 @@ void CoachPopup::buildChat() {
     for (size_t i = start; i < m_history.size(); ++i) m_scroll->m_contentLayer->addChild(createCard(m_history[i]));
     m_scroll->m_contentLayer->updateLayout();
     scrollToBottom();
-
-    // suggestion chips (tap = send immediately)
-    std::vector<std::string> chips;
-    if (m_focus.source == LevelFocus::Source::Level && m_focus.active)
-        chips = {tr(S::CHIP_L1, m_ui), tr(S::CHIP_L2, m_ui), tr(S::CHIP_L3, m_ui), tr(S::CHIP_L4, m_ui)};
-    else if (m_focus.source == LevelFocus::Source::Editor)
-        chips = {tr(S::CHIP_E1, m_ui), tr(S::CHIP_E2, m_ui), tr(S::CHIP_E3, m_ui), tr(S::CHIP_E4, m_ui)};
-    else
-        chips = {tr(S::CHIP_M1, m_ui), tr(S::CHIP_M2, m_ui), tr(S::CHIP_M3, m_ui), tr(S::CHIP_M4, m_ui)};
-
-    auto menu = CCMenu::create();
-    menu->setPosition({0.f, 0.f});
-    m_content->addChild(menu);
-
-    std::vector<ButtonSprite*> sprs;
-    float total = 0.f;
-    for (auto& c : chips) {
-        auto spr = ButtonSprite::create(c.c_str(), "goldFont.fnt", "GJ_button_04.png", 0.5f);
-        spr->setScale(0.42f);
-        sprs.push_back(spr);
-        total += spr->getScaledContentSize().width;
-    }
-    float gap = 5.f;
-    total += gap * (chips.size() - 1);
-    float k = std::min(1.f, (CW - 8.f) / total);
-    total *= k;
-    float cursor = X0 + CW / 2.f - total / 2.f;
-    for (size_t i = 0; i < chips.size(); ++i) {
-        sprs[i]->setScale(sprs[i]->getScale() * k);
-        auto w = sprs[i]->getScaledContentSize().width;
-        std::string text = chips[i];
-        auto btn = CCMenuItemExt::createSpriteExtra(sprs[i], [this, text](CCObject*) { this->submit(text); });
-        btn->setPosition({cursor + w / 2.f, Y0 + 46.f});
-        menu->addChild(btn);
-        cursor += w + gap * k;
-    }
 
     // input row
     m_input = TextInput::create(300.f, "");
@@ -385,8 +354,8 @@ CCNode* CoachPopup::createCard(ChatMessage const& msg) {
     std::string clean = isUser ? msg.text : txt::sanitizeForChat(msg.text);
 
     constexpr float cardW = 384.f, headerH = 16.f, padX = 8.f, padY = 5.f;
-    auto area = TextArea::create(clean, "chatFont.fnt", 0.62f, cardW - padX * 2.f, {0.f, 1.f}, 12.f, false, 0);
-    area->setColor(isUser ? ccColor3B{215, 242, 255} : ccColor3B{245, 245, 245});
+    auto area = SimpleTextArea::create(clean, "chatFont.fnt", 0.62f, cardW - padX * 2.f);
+    area->setColor(isUser ? ccColor4B{215, 242, 255, 255} : ccColor4B{245, 245, 245, 255});
     float textH = std::max(12.f, area->getContentHeight());
     float totalH = headerH + textH + padY * 2.f;
 
@@ -433,7 +402,7 @@ CCNode* CoachPopup::createCard(ChatMessage const& msg) {
     card->addChild(menu);
 
     area->setAnchorPoint({0.f, 1.f});
-    area->setPosition({padX, totalH - headerH - padY + 2.f});
+    area->setPosition({padX, totalH - headerH - padY});
     card->addChild(area);
     return card;
 }
@@ -517,7 +486,7 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     ctx.onlineAvailable = online;
     LocalAnswer la = router::answer(text, ctx);
 
-    bool wantOnline = online && (forceOnline || la.confidence < 0.55f || websearch::wants(text));
+    bool wantOnline = online && (forceOnline || !la.data || websearch::wants(text));
     if (!wantOnline) {
         respondLocal(la, text, online);
         return;

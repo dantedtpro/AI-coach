@@ -20,7 +20,10 @@ struct ListLevel {
     bool hasTier = false;
     bool twoPlayer = false;
     bool legacy = false;
-    std::vector<std::string> tags;   // folded
+    std::vector<std::string> tags;   // folded names (filled when the API sends names or after loadTags)
+    std::vector<std::string> tagIds; // raw tag UUIDs as sent by the AREDL API
+    double edel = -1;                // EDEL enjoyment 0..100, -1 unknown
+    std::string nlwTier;             // e.g. "Insane", empty if none
     ListId list = ListId::AREDL;
 };
 
@@ -31,6 +34,7 @@ using Holder = geode::async::TaskHolder<geode::utils::web::WebResponse>;
 State state(ListId id);
 std::vector<ListLevel> const& all(ListId id);
 void load(ListId id, Holder& holder, std::function<void(bool ok)> cb);
+void loadTags(Holder& holder, std::function<void(bool ok)> cb);   // best effort: tag UUID -> name (endpoint NOT verified)
 void abortLoading();                                   // call when the owner of the holder dies
 
 ListLevel const* byId(int gdId);                       // AREDL first, then Pointercrate

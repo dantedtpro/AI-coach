@@ -16,6 +16,7 @@ struct RouterCtx {
 
 struct LocalAnswer {
     std::string text;
+    bool data = false;               // answer built from real data (levels, profile, sheet): shown locally
     float confidence = 0.f;          // 0..1
     std::vector<int> ids;            // verified level IDs (open buttons)
     std::string grounding;           // verified facts handed to the online brain (no personal data)

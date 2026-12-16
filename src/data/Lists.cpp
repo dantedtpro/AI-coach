@@ -52,10 +52,17 @@ bool parse(matjson::Value root, ListId which, std::vector<ListLevel>& out) {
         if (tags.isArray()) {
             if (auto ta = tags.asArray()) {
                 for (auto& t : ta.unwrap()) {
-                    if (auto s = t.asString()) l.tags.push_back(txt::fold(s.unwrap()));
+                    if (auto s = t.asString()) {
+                        auto v = s.unwrap();
+                        bool uuid = v.size() == 36 && v[8] == '-' && v[13] == '-' && v[18] == '-' && v[23] == '-';
+                        if (uuid) l.tagIds.push_back(v);              // the API sends tag ids, not names
+                        else l.tags.push_back(txt::fold(v));
+                    }
                 }
             }
         }
+        if (auto e = item["edel_enjoyment"].asDouble()) l.edel = e.unwrap();
+        l.nlwTier = item["nlw_tier"].asString().unwrapOr("");
         out.push_back(std::move(l));
     }
     std::sort(out.begin(), out.end(), [](auto const& a, auto const& b) { return a.pos < b.pos; });
@@ -66,6 +73,43 @@ bool parse(matjson::Value root, ListId which, std::vector<ListLevel>& out) {
 
 State state(ListId id) { return store(id).st; }
 std::vector<ListLevel> const& all(ListId id) { return store(id).v; }
+
+namespace {
+// Candidate endpoints for the tag list (id + name). Unverified: if none answers, tag ids simply stay hidden.
+void tryTags(Holder* h, size_t i, std::function<void(bool)> cb) {
+    static const char* kUrls[] = {"https://api.aredl.net/v2/api/aredl/tags", "https://api.aredl.net/v2/api/tags"};
+    if (i >= sizeof(kUrls) / sizeof(kUrls[0])) { if (cb) cb(false); return; }
+    web::WebRequest req;
+    req.header("Accept", "application/json");
+    h->spawn(req.get(kUrls[i]), [h, i, cb](web::WebResponse res) {
+        std::unordered_map<std::string, std::string> names;
+        if (res.ok()) {
+            auto js = res.json();
+            if (js) {
+                auto root = js.unwrap();
+                auto arr = root.isArray() ? root : root["tags"];
+                if (arr.isArray()) {
+                    if (auto a = arr.asArray()) {
+                        for (auto& t : a.unwrap()) {
+                            auto id = t["id"].asString();
+                            auto nm = t["name"].asString();
+                            if (id && nm) names[id.unwrap()] = txt::fold(nm.unwrap());
+                        }
+                    }
+                }
+            }
+        }
+        if (names.empty()) return tryTags(h, i + 1, cb);
+        for (auto& l : store(ListId::AREDL).v) {
+            l.tags.clear();
+            for (auto const& id : l.tagIds) if (auto it = names.find(id); it != names.end()) l.tags.push_back(it->second);
+        }
+        if (cb) cb(true);
+    });
+}
+}
+
+void loadTags(Holder& holder, std::function<void(bool)> cb) { tryTags(&holder, 0, std::move(cb)); }
 
 void abortLoading() {
     for (auto id : {ListId::AREDL, ListId::PC}) {

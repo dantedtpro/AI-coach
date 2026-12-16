@@ -249,6 +249,11 @@ void levelReport(int id, LocalAnswer& a, RouterCtx const& c, std::string& data) 
     std::string& t = a.text;
     struct ModesAtEnd { LocalAnswer& a; RouterCtx const& c; int id; std::string& data;
         ~ModesAtEnd() {
+            auto pr = profile::progressFor(id);
+            std::string line;
+            if (pr.completed) line = pr.attempts > 0 ? trf(S::P_DONE_ATT_FMT, a.lang, {std::to_string(pr.attempts)}) : tr(S::P_DONE, a.lang);
+            else if (pr.inCache && (pr.percent > 0 || pr.attempts > 0)) line = trf(S::P_PROG_FMT, a.lang, {std::to_string(pr.percent), std::to_string(pr.attempts)});
+            if (!line.empty()) { a.text += line + "\n"; data += line + "\n"; }
             if (!c.focus || c.focus->id != id) return;
             a.text += levelstring::summary(c.focus->modes, a.lang);
             data += levelstring::compact(c.focus->modes) + "\n";
@@ -263,6 +268,11 @@ void levelReport(int id, LocalAnswer& a, RouterCtx const& c, std::string& data) 
         }
         t += head + "\n";
         data += head + " (ID: " + I(lv->gdId) + ")\n";
+        if (lv->edel >= 0 || !lv->nlwTier.empty()) {
+            std::string e = trf(S::L_ENJ_FMT, L, {lv->edel >= 0 ? num(lv->edel, 0) : std::string("?"), lv->nlwTier.empty() ? std::string("-") : lv->nlwTier});
+            t += e + "\n";
+            data += e + "\n";
+        }
         if (!lv->tags.empty()) {
             std::string s = trf(S::L_TAGS_FMT, L, {txt::join(lv->tags, ", ")});
             t += s + "\n"; data += s + "\n";
@@ -392,6 +402,11 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
                                             (hasTok(toks, {"info", "analiza", "analyze", "analiza", "analisis"}) && toks.size() <= 5));
     auto ids = txt::extractIDs(q, 1);
     ListLevel const* named = listsReady ? lists::byName(q) : nullptr;
+    if (named) {   // short one-word names ("help") only count when the player clearly means a level
+        bool multi = named->folded.find(' ') != std::string::npos;
+        bool explicitLevel = hasPre(toks, {"nivel", "level", "niveau", "lvl", "demon", "id"});
+        if (!(multi || named->folded.size() >= 8 || explicitLevel || toks.size() <= 2)) named = nullptr;
+    }
 
     bool recWords = hasPre(toks, {"recom", "sugi", "suger", "suggest", "sugest", "empfehl", "simila", "parecid", "semelh", "semblab", "ahnlich", "aehnlich"}) ||
                     (hasPre(toks, {"jug", "jueg", "play", "jog", "jou", "spiel"}) && hasPre(toks, {"ahora", "next", "sigui", "proxim", "now", "agora", "maintenant", "prochain", "jetzt", "nachst", "naechst", "nuevo", "new", "hardest"})) ||
@@ -402,6 +417,7 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
     if (nlwIntent(toks, padded, recWords)) {
         nlwAnswer(toks, padded, a, data);
         a.confidence = 0.95f;
+        a.data = true;
         a.grounding = "NON-LISTWORTHY SHEET LEVELS (verified, no IDs):\n" + data;
         return a;
     }
@@ -410,12 +426,14 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
     if (wantsThisLevel || !ids.empty() || named) {
         if (!listsReady && !wantsThisLevel && ids.empty()) {
             a.text = trf(S::LISTS_WAIT, L, {});
+            a.data = true;
             a.confidence = 0.9f;
             return a;
         }
         int id = wantsThisLevel ? c.focus->id : (!ids.empty() ? ids[0] : named->gdId);
         levelReport(id, a, c, data);
         a.confidence = 0.95f;
+        a.data = true;
         a.grounding = "LEVEL DATA (verified):\n" + data;
         return a;
     }
@@ -424,12 +442,14 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
     if (recWords) {
         if (!listsReady) {
             a.text = lists::state(ListId::AREDL) == lists::State::Failed ? trf(S::LISTS_FAIL, L, {}) : trf(S::LISTS_WAIT, L, {});
-            a.confidence = 0.9f;
+            a.data = true;
+        a.confidence = 0.9f;
             return a;
         }
         RecQuery rq = parseRec(toks, padded);
         if (rq.src == ListId::PC && lists::state(ListId::PC) != lists::State::Ready) rq.src = ListId::AREDL;
         recommend(rq, a, c, data);
+        a.data = true;
         a.confidence = 0.95f;
         a.grounding = "RECOMMENDED LEVELS (verified, from public lists):\n" + data;
         return a;
@@ -441,12 +461,13 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
         hasPhrase(padded, {"mi progreso", "my progress", "mi perfil", "my profile", "mi hardest", "my hardest"})) {
         a.text = c.profile ? profileText(*c.profile, L) : std::string();
         a.confidence = 0.95f;
+        a.data = true;
         return a;
     }
 
     // 4) greeting / help
     bool greet = hasTok(toks, {"hola", "hello", "hi", "hey", "buenas", "ola", "oi", "bonjour", "hallo", "salut"});
-    if ((greet && toks.size() <= 3) || hasPhrase(padded, {"que puedes hacer", "what can you do", "ayuda", "help", "como funciona", "how do you work"}) ||
+    if ((greet && toks.size() <= 3) || hasPhrase(padded, {"que puedes hacer", "what can you do", "como funciona", "how do you work"}) ||
         (hasTok(toks, {"help", "ayuda", "ajuda", "aide", "hilfe"}) && toks.size() <= 3)) {
         a.text = trf(S::GREET, L, {});
         a.confidence = 1.f;
