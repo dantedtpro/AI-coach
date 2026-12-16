@@ -134,3 +134,7 @@ X(P_DONE, "Ya lo completaste.", "You have completed it.", nullptr, nullptr, null
 X(P_DONE_ATT_FMT, "Ya lo completaste (intentos registrados: {}).", "You have completed it (recorded attempts: {}).", nullptr, nullptr, nullptr)
 X(P_PROG_FMT, "Tu progreso: mejor {}% con {} intentos.", "Your progress: best {}% in {} attempts.", nullptr, nullptr, nullptr)
 X(L_ENJ_FMT, "Disfrute (EDEL): {} | Tier NLW: {}", "Enjoyment (EDEL): {} | NLW tier: {}", nullptr, nullptr, nullptr)
+X(PF_SUMMARY, "Resumen", "Summary", nullptr, nullptr, nullptr)
+X(PF_COMPLETED, "Completados", "Completed", nullptr, nullptr, nullptr)
+X(PF_INPROG, "En progreso", "In progress", nullptr, nullptr, nullptr)
+X(PF_NEXT, "Tus proximos objetivos", "Your next targets", nullptr, nullptr, nullptr)

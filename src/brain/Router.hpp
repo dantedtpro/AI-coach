@@ -29,6 +29,8 @@ enum class Bucket { Step, Same, Warm };
 namespace router {
 LocalAnswer answer(std::string const& question, RouterCtx const& ctx);
 std::string profileText(ProfileSnapshot const& p, Lang l);
+struct ProfileSection { std::string title, body; };
+std::vector<ProfileSection> profileSections(ProfileSnapshot const& p, Lang l);   // summary / completed / in progress
 std::string compactProfile(ProfileSnapshot const& p);      // shared with the online brain only if allowed
 std::vector<ListLevel const*> pickBucket(ListId src, Bucket b, size_t n, std::string const& tag = "");
 }

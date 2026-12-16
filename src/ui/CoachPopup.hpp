@@ -2,6 +2,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/ui/SimpleTextArea.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/web.hpp>
 #include <Geode/utils/async.hpp>
@@ -52,7 +53,6 @@ protected:
     void respondLocal(LocalAnswer const& la, std::string const& question, bool canOnline);
     void askConsent(std::string const& question, LocalAnswer const& la);
     void onConsent(bool yes);
-    void buildDiscoverNlw(cocos2d::CCMenu* menu, float top);
     void sendAsk(int rid, std::string const& question, LocalAnswer const& la);
     void startOnline(std::string const& question, LocalAnswer const& la);
     void finishOnline(int reqId, bool ok, std::string out);

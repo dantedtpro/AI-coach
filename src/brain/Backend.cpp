@@ -69,7 +69,7 @@ std::string systemPrompt(Lang lang, bool concise, std::string const& grounding, 
 }
 
 namespace {
-struct Ep { std::string url, model, token; };
+struct Ep { std::string url, model, token; bool discover = false; };
 
 // Order: player's custom endpoint, the author's proxy, then free keyless fallbacks (community services: they can
 // disappear or change without notice; if every one fails the UI falls back to the local brain). VERIFY endpoints.
@@ -80,7 +80,7 @@ std::vector<Ep> endpoints() {
     if (!custom.empty()) v.push_back({custom, c.model, c.token});
     else if (!c.url.empty()) v.push_back({c.url, c.model, c.token});
     static const Ep kFallbacks[] = {
-        {"https://text.pollinations.ai/openai", "openai", ""},
+        {"https://text.pollinations.ai/openai", "", "", true},   // model is discovered from /models (a fixed name started failing)
     };
     for (auto const& e : kFallbacks) v.push_back(e);
     return v;
@@ -96,11 +96,47 @@ struct Chain : std::enable_shared_from_this<Chain> {
     lists::Holder* holder = nullptr;
     std::function<void(bool, std::string)> cb;
 
+    // Picks a text model for the keyless service from its own model list (best effort, cached for the session).
+    static std::string& discovered() { static std::string m; return m; }
+    static int& discoveryState() { static int s = 0; return s; }   // 0 not tried, 1 done
+
     void run(size_t i, std::string lastErr) {
         if (i >= eps.size()) return cb(false, lastErr.empty() ? "no endpoint" : lastErr);
         auto const& ep = eps[i];
+        if (ep.discover && discoveryState() == 0) {
+            web::WebRequest mreq;
+            auto self = shared_from_this();
+            holder->spawn(mreq.get("https://text.pollinations.ai/models"), [self, i, lastErr](web::WebResponse res) {
+                discoveryState() = 1;
+                if (res.ok()) {
+                    if (auto js = res.json()) {
+                        auto root = js.unwrap();
+                        std::vector<std::string> names;
+                        if (root.isArray()) {
+                            if (auto arr = root.asArray()) {
+                                for (auto& m : arr.unwrap()) {
+                                    std::string n;
+                                    if (m.isString()) n = m.asString().unwrapOr("");
+                                    else if (m.isObject()) n = m["name"].asString().unwrapOr("");
+                                    std::string f = txt::fold(n);
+                                    if (n.empty() || f.find("audio") != std::string::npos || f.find("image") != std::string::npos ||
+                                        f.find("midijourney") != std::string::npos || f.find("unity") != std::string::npos) continue;
+                                    names.push_back(n);
+                                }
+                            }
+                        }
+                        for (char const* pref : {"openai-fast", "openai", "mistral", "llama", "gemini"})
+                            for (auto const& n : names) if (n == pref && discovered().empty()) discovered() = n;
+                        if (discovered().empty() && !names.empty()) discovered() = names.front();
+                    }
+                }
+                self->run(i, lastErr);
+            });
+            return;
+        }
+        std::string model = ep.discover ? discovered() : ep.model;
         auto body = matjson::makeObject({{"messages", msgs}, {"temperature", 0.4}, {"max_tokens", 800}, {"stream", false}});
-        if (!ep.model.empty()) body["model"] = ep.model;
+        if (!model.empty()) body["model"] = model;
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         if (!ep.token.empty()) req.header("Authorization", "Bearer " + ep.token);

@@ -377,6 +377,25 @@ std::string profileText(ProfileSnapshot const& p, Lang L) {
     return t;
 }
 
+std::vector<ProfileSection> profileSections(ProfileSnapshot const& p, Lang L) {
+    std::vector<ProfileSection> v;
+    std::string sum = trf(S::P_STATS_FMT, L, {I(p.demons), I(p.stars), I(p.attempts), I(p.jumps)}) + "\n";
+    if (lists::state(ListId::AREDL) == lists::State::Ready) {
+        if (auto* h = lists::hardestCompleted(ListId::AREDL)) {
+            sum += trf(S::P_HARDEST_FMT, L, {I(h->pos), h->name, I(h->gdId)}) + "\n";
+            sum += trf(S::P_EXT_FMT, L, {I(lists::countCompleted(ListId::AREDL, 100000))}) + "\n";
+        } else sum += trf(S::P_NOHARDEST, L, {}) + "\n";
+    } else sum += trf(S::P_NOLISTS, L, {}) + "\n";
+    if (lists::state(ListId::PC) == lists::State::Ready) sum += trf(S::P_PC_FMT, L, {I(lists::countCompleted(ListId::PC, 100))}) + "\n";
+    v.push_back({tr(S::PF_SUMMARY, L), sum});
+    if (p.completedSummary.total > 0) v.push_back({tr(S::PF_COMPLETED, L), completed::text(p.completedSummary, L)});
+    std::string prog;
+    if (p.inProgress.empty()) prog = trf(S::P_NONE, L, {});
+    else for (auto const& l : p.inProgress) prog += trf(S::P_PROGRESS_ITEM_FMT, L, {l.name, I(l.percent), I(l.attempts)}) + "\n";
+    v.push_back({tr(S::PF_INPROG, L), prog});
+    return v;
+}
+
 std::string compactProfile(ProfileSnapshot const& p) {
     std::string s = "Player summary: " + I(p.demons) + " demons completed, " + I(p.stars) + " stars.";
     if (lists::state(ListId::AREDL) == lists::State::Ready) {
@@ -410,7 +429,7 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
 
     bool recWords = hasPre(toks, {"recom", "sugi", "suger", "suggest", "sugest", "empfehl", "simila", "parecid", "semelh", "semblab", "ahnlich", "aehnlich"}) ||
                     (hasPre(toks, {"jug", "jueg", "play", "jog", "jou", "spiel"}) && hasPre(toks, {"ahora", "next", "sigui", "proxim", "now", "agora", "maintenant", "prochain", "jetzt", "nachst", "naechst", "nuevo", "new", "hardest"})) ||
-                    hasPhrase(padded, {"next level", "siguiente nivel", "proximo nivel", "nivel nuevo"}) ||
+                    hasPhrase(padded, {"next level", "siguiente nivel", "proximo nivel", "nivel nuevo", "what should i play", "what to play", "que jugar", "que juego", "que debo jugar", "que deberia jugar", "que me recomiendas", "quoi jouer", "was soll ich spielen", "o que jogar"}) ||
                     (hasPre(toks, {"nivel", "level", "niveau", "demon"}) && hasPre(toks, {"facil", "easy", "dificil", "harder", "easier", "top", "tier"}) && hasPre(toks, {"dame", "give", "quiero", "want", "busca", "find", "show", "muestra", "need", "necesito"}));
 
     // 0) community "Non-Listworthy" sheet (fun / short / skill / tier filters)

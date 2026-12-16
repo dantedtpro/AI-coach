@@ -17,3 +17,5 @@
 - Discover tab: Non-Listworthy source (fun/short/long/browse). Backend endpoint chain refactor.
 - Chat: removed preset prompts, fixed overlapping messages and tab buttons, shows your progress/attempts on a level, AI answers general questions.
 - Level report shows EDEL enjoyment and NLW tier; best-effort AREDL tag names.
+- UI rebuilt: no overlapping messages, reorganized Profile (cards + next targets), Discover (source buttons) and Library; removed header status line.
+- AI model for the keyless service is discovered automatically.

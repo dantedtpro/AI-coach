@@ -1,41 +1,38 @@
-# GD Coach
+# GD Coach (v2)
 
-An in-game coach for Geometry Dash (Geode 6.1.0 / GD 2.2091 on Windows) that works out of the box: no account, no API key, and no setup.
+Geode mod for Geometry Dash 2.2 (Windows). No account, no API key.
 
-The goal is straightforward: give you real level recommendations based on your actual progress, break down whatever level you're looking at, and keep a solid GD reference guide inside the game.
+## Layout
+```
+src/
+  main.cpp               hooks: MenuLayer, LevelInfoLayer, EditorPauseLayer (never PlayLayer)
+  util/Text.hpp          UTF-8 safe helpers, markdown stripping, ID extraction   (pure C++)
+  util/Settings.hpp      settings + consent accessors
+  i18n/                  string table (X-macro, one row = 5 languages), language detection (pure C++)
+  brain/Knowledge.*      offline knowledge base + keyword retrieval              (pure C++)
+  brain/Router.*         intents: level report, recommendations, profile, KB, fallback
+  brain/Backend.*        optional online brain (OpenAI-compatible)
+  data/Profile.*         GameStatsManager + local cache scan
+  data/Lists.*           AREDL / Pointercrate / GDDL clients
+  ui/CoachPopup.*        tabbed popup (Chat / Profile / Discover / Library)
+worker/                  optional Cloudflare Worker proxy so players need no key
+```
 
-## What it does
+## Before publishing
+1. `mod.json`: replace `dantedtpro` in `id`, `developer`, `repository` (the id cannot change after release). Same in `LICENSE`.
+2. Build with the Geode SDK (see `.github/workflows/build.yml`).
+3. Decide about the online brain (below). Without it the mod is fully functional in local mode.
 
-You'll see a **Coach** button on the main menu, on any level's info screen, and in the editor pause menu. Opening it gives you four tabs:
+## Online brain without making players configure anything
+1. Deploy `worker/` to Cloudflare Workers (`wrangler deploy`), set `UPSTREAM_URL`, `MODEL` in `wrangler.toml` and the secret `wrangler secret put UPSTREAM_KEY`.
+2. Put the worker URL in `kDefaultEndpoint` in `src/brain/Backend.cpp` and rebuild.
+3. You pay for / are responsible for that provider key and its abuse. The worker has size limits and an optional per-IP limit; add your own monitoring. Mention the data flow in `about.md` (already there).
 
-* **Chat:** Ask about levels, triggers, decoration, practice, nerves, or songs. It tries to answer locally first using its own knowledge base and live list data. For more open-ended questions, it can fall back to an optional online AI (and if you're looking for Newgrounds songs, it runs a keyless web search for context). Any level ID it recommends comes straight from the lists and gets a button to open it right in-game.
-* **Profile:** Reads your stats and completed levels from the game to show your demon breakdown by tier, your hardest cached demons, your highest-attempt completions, and what you're currently working on.
-* **Discover:** Suggests levels based on your current hardest (a step up, around your skill level, or warm-ups) and lets you browse by rank. Pulls from **AREDL**, **Pointercrate**, and the **Non-Listworthy (NLW)** sheet (with filters for fun, short, long, or page-by-page browsing).
-* **Library:** A hand-written offline guide covering 2.2 triggers, decoration, the editor, optimization, game settings, practice routines, nerve control, gamemodes, songs, lists, and community slang.
-
-
-
-When you open the mod from a downloaded level, it also reads the level string offline to check its gamemodes, speed portals, duals, mini, and mirror sections, then cross-references AREDL, Pointercrate, and GDDL to show you its rank, tier, and how big of a jump it is for you.
-
-## Performance
-
-The mod never hooks `PlayLayer` or `GJBaseGameLayer`. While you're actually playing a level, it does zero scanning and zero network requests, so your FPS stays untouched.
-
-## Online AI & Privacy
-
-* **Local by default:** You don't need the online AI to use the mod. In local mode, it only fetches the public AREDL, Pointercrate, GDDL, and NLW data. If any of those are down, the offline guide still works fine.
-* **Optional online brain:** Before sending anything online, the mod asks you once. If you turn it on, it tries your custom endpoint first (like a local Ollama setup if you configured one in settings), then an optional proxy, then a free keyless fallback. If everything fails, it just drops back to local mode.
-* **Your data:** Chat history stays on your PC and can be wiped anytime. Sharing a profile summary with the online AI is off by default; if enabled, it only sends totals (stars, demons) and the rough rank of your hardest, never your username, account info, or keys.
-
-
-
-## Languages
-
-The UI supports English, Spanish, Portuguese, French, and German (auto mode picks your system language), and the chat replies in whatever language you write in. The offline guide is written in English and Spanish.
+Players who prefer can set their own endpoint in settings (e.g. local Ollama: `http://localhost:11434/v1/chat/completions`).
 
 ## Data sources
+- AREDL: `https://api.aredl.net/v2/api/aredl/levels`
+- Pointercrate: `https://pointercrate.com/api/v2/demons/listed/?limit=100`
+- GDDL: `https://gdladder.com/api/levels/<id>`
 
-* **AREDL:** `api.aredl.net`
-* **Pointercrate:** `[pointercrate.com/api/v2](https://pointercrate.com/api/v2)`
-* **GDDL:** `[gdladder.com/api](https://gdladder.com/api)`
-* **Non-Listworthy:** public CSV sheet
+Community APIs can change; every request fails gracefully and the mod keeps working with the offline guide.
