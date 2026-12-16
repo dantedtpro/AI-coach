@@ -3,12 +3,12 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"id": "CHANGE-ME.gd-coach",
+	"id": "dantedtpro.gd-coach",
 	"name": "GD Coach",
 	"version": "v2.0.0",
-	"developer": "CHANGE-ME",
+	"developer": "dantedtpro",
 	"description": "An in-game coach for Geometry Dash that needs no account and no API key: real level recommendations from AREDL/Pointercrate based on your progress, level analysis, and an offline guide to triggers, decoration, the editor, practice and nerves. Optional online AI.",
-	"repository": "https://github.com/CHANGE-ME/gd-coach",
+	"repository": "https://github.com/dantedtpro/AI-coach",
 	"tags": ["utility", "interface", "editor"],
 	"dependencies": {
 		"geode.node-ids": ">=v1.18.0"
