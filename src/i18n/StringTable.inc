@@ -50,7 +50,9 @@ X(CONSENT,
   "Para preguntas abiertas puedo usar un servicio de IA online. Se enviaria tu pregunta, la charla reciente y los datos del juego que tengas permitidos en Ajustes (nunca tu cuenta ni claves). Quieres activarlo?",
   "For open-ended questions I can use an online AI service. It would receive your question, the recent chat and any game data you allowed in Settings (never your account or keys). Enable it?",
   nullptr, nullptr, nullptr)
-X(ERR_ONLINE_FMT, "El servicio online fallo ({}). Respondo con lo que tengo localmente.", "The online service failed ({}). Answering with what I have locally.", nullptr, nullptr, nullptr)
+X(ERR_ONLINE_FMT, "El servicio online fallo ({}). Respondo con lo que tengo localmente:", "The online service failed ({}). Here is what I have locally:", nullptr, nullptr, nullptr)
+X(ERR_RATE_LIMIT, "El servicio online gratuito esta limitado ahora mismo (1 respuesta cada 45 segundos). Espera un poco y toca Online para reintentar. Mientras tanto, esto es lo que tengo localmente:", "The free online service is rate-limited right now (1 reply every 45 seconds). Wait a bit and tap Online to retry. Meanwhile, here is what I have locally:", "O servico online gratuito esta limitado agora (1 resposta a cada 45 segundos). Espere um pouco e toque em Online para tentar de novo. Enquanto isso, aqui esta o que tenho localmente:", nullptr, nullptr)
+X(WEB_UNVERIFIED, "Resultados de la busqueda web (sin verificar, pueden estar desactualizados):", "Web search results (unverified, may be outdated):", "Resultados da busca web (sem verificar, podem estar desatualizados):", nullptr, nullptr)
 X(ERR_TIMEOUT, "tiempo agotado", "timed out", "tempo esgotado", "delai depasse", "Zeitueberschreitung")
 X(FALLBACK_FMT, "No tengo una respuesta local segura para eso. Temas cercanos: {}.", "I do not have a confident local answer for that. Closest topics: {}.", nullptr, nullptr, nullptr)
 X(FALLBACK_HINT, "Activa el cerebro online en Ajustes para preguntas abiertas.", "Enable the online brain in Settings for open-ended questions.", nullptr, nullptr, nullptr)
@@ -102,6 +104,7 @@ X(D_SAME, "Igual", "Same", "Igual", "Pareil", "Gleich")
 X(D_WARM, "Calentar", "Warm-up", "Aquecer", "Echauffer", "Aufwaermen")
 X(D_BROWSE, "Explorar", "Browse", "Explorar", "Parcourir", "Stoebern")
 X(D_EMPTY, "Sin resultados.", "No results.", "Sem resultados.", "Aucun resultat.", "Keine Ergebnisse.")
+X(D_DONE, "Hecho", "Done", "Feito", "Fait", "Fertig")
 
 X(C_TRIGGERS, "Triggers", "Triggers", "Triggers", "Triggers", "Trigger")
 X(C_DECO, "Decoracion", "Decoration", "Decoracao", "Decoration", "Dekoration")

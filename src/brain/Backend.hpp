@@ -18,6 +18,7 @@ namespace brain {
 bool available();       // an endpoint is configured and online mode is enabled in settings
 std::string systemPrompt(Lang lang, bool concise, std::string const& grounding,
                          LevelFocus const& focus, std::string const& profileSummary);
+// cb(ok, textOrError, rateLimited). rateLimited is true for HTTP 402/429 / FREE_LIMIT quota errors.
 void ask(lists::Holder& holder, std::string system, std::vector<Turn> turns,
-         std::function<void(bool ok, std::string textOrError)> cb);
+         std::function<void(bool ok, std::string textOrError, bool rateLimited)> cb);
 }

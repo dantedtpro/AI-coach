@@ -291,6 +291,7 @@ void levelReport(int id, LocalAnswer& a, RouterCtx const& c, std::string& data) 
             }
         }
         a.ids.push_back(lv->gdId);
+        if (!lv->hasTier) a.gddlLookup = lv->gdId;     // live tier for Pointercrate entries / AREDL entries without one
         return;
     }
     // not in the local lists: use what the game knows, and let GDDL fill in the tier
@@ -462,7 +463,7 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
         if (!listsReady) {
             a.text = lists::state(ListId::AREDL) == lists::State::Failed ? trf(S::LISTS_FAIL, L, {}) : trf(S::LISTS_WAIT, L, {});
             a.data = true;
-        a.confidence = 0.9f;
+            a.confidence = 0.9f;
             return a;
         }
         RecQuery rq = parseRec(toks, padded);
@@ -490,6 +491,7 @@ LocalAnswer answer(std::string const& q, RouterCtx const& c) {
         (hasTok(toks, {"help", "ayuda", "ajuda", "aide", "hilfe"}) && toks.size() <= 3)) {
         a.text = trf(S::GREET, L, {});
         a.confidence = 1.f;
+        a.data = true;          // complete local answer: do not spend the free online quota on a greeting
         return a;
     }
 

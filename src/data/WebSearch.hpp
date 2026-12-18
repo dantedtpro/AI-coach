@@ -13,4 +13,5 @@ std::string urlEncode(std::string const& s);
 std::string urlDecode(std::string const& s);
 std::vector<SearchHit> parseDdg(std::string const& html, size_t max = 5);
 std::string format(std::vector<SearchHit> const& hits, size_t maxChars = 1500);   // text block for the model
+std::string formatShort(std::vector<SearchHit> const& hits, size_t max = 3);      // compact "1. title - url" lines for the player
 }

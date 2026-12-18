@@ -13,6 +13,7 @@
 #include "../brain/Router.hpp"
 #include "../data/Lists.hpp"
 #include "../data/Profile.hpp"
+#include "../data/WebSearch.hpp"
 #include "../i18n/Strings.hpp"
 
 struct ChatMessage {
@@ -54,7 +55,7 @@ protected:
     void onConsent(bool yes);
     void sendAsk(int rid, std::string const& question, LocalAnswer const& la);
     void startOnline(std::string const& question, LocalAnswer const& la);
-    void finishOnline(int reqId, bool ok, std::string out);
+    void finishOnline(int reqId, bool ok, std::string out, bool rateLimited = false);
     void startGddl(int id, Lang lang);
     void onSendOrStop();
     void onClear();
@@ -107,7 +108,10 @@ protected:
     bool m_hasPending = false;
     std::string m_pendingQuestion;
     LocalAnswer m_pendingLocal;
+    std::vector<SearchHit> m_pendingHits;   // live web hits fetched for the current online question
     bool m_inInputCb = false;
+    bool m_listsRebuildQueued = false;
+    int m_gddlGen = 0;     // bumps on Clear so a late GDDL reply cannot land in a fresh chat
 
     // discover / library state
     ListId m_dSrc = ListId::AREDL;

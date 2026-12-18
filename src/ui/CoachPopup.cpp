@@ -26,9 +26,7 @@ void setButton(CCMenuItemSpriteExtra* btn, std::string const& label, char const*
     auto spr = ButtonSprite::create(label.c_str(), "goldFont.fnt", bg, fontScale);
     spr->setScale(sprScale);
     btn->setNormalImage(spr);
-    auto sz = spr->getScaledContentSize();
-    btn->setContentSize(sz);
-    spr->setPosition(sz / 2.f);
+    btn->updateSprite();     // Geode helper: scaled content size, sprite anchor/position and hit area
 }
 
 CCMenuItemSpriteExtra* makeButton(CCMenu* menu, std::string const& label, char const* bg, float fontScale,
@@ -36,6 +34,7 @@ CCMenuItemSpriteExtra* makeButton(CCMenu* menu, std::string const& label, char c
     auto spr = ButtonSprite::create(label.c_str(), "goldFont.fnt", bg, fontScale);
     spr->setScale(sprScale);
     auto btn = CCMenuItemExt::createSpriteExtra(spr, [cb](CCObject*) { cb(); });
+    btn->updateSprite();
     btn->setPosition(pos);
     menu->addChild(btn);
     return btn;
@@ -267,6 +266,11 @@ void CoachPopup::runDeferred(float) {
 
 void CoachPopup::tick(float dt) {
     if (!m_deferred.empty()) this->runDeferred(0.f);   // safety net in case scheduleOnce was dropped
+    Lang wantUi = cfg::uiLang();                       // pick up a language change from Settings without reopening
+    if (wantUi != m_ui) {
+        m_ui = wantUi;
+        rebuild();
+    }
     if (m_clearArmed) {
         m_clearTimer -= dt;
         if (m_clearTimer <= 0.f) {
@@ -284,7 +288,7 @@ void CoachPopup::tick(float dt) {
     }
     if (m_elapsed > static_cast<float>(cfg::timeoutSeconds())) {
         int rid = m_reqId;
-        this->finishOnline(rid, false, tr(S::ERR_TIMEOUT, m_ui));
+        this->finishOnline(rid, false, tr(S::ERR_TIMEOUT, m_ui), false);
     }
 }
 
@@ -324,7 +328,8 @@ void CoachPopup::refreshChrome() {
         bool active = static_cast<int>(m_tab) == i;
         setButton(m_tabBtns[i], tr(keys[i], m_ui), active ? "GJ_button_01.png" : "GJ_button_04.png", 0.5f, 0.7f);
     }
-
+    setButton(m_settingsBtn, tr(S::BTN_SETTINGS, m_ui), "GJ_button_05.png", 0.5f, 0.55f);
+    setButton(m_clearBtn, tr(m_clearArmed ? S::BTN_CONFIRM : S::BTN_CLEAR, m_ui), "GJ_button_06.png", 0.5f, 0.55f);
 }
 
 void CoachPopup::showTab(Tab t) {
@@ -351,18 +356,35 @@ void CoachPopup::rebuild() {
 }
 
 void CoachPopup::startListsLoad() {
-    lists::load(ListId::AREDL, m_listHolderA, [this](bool ok) {
-        this->onListsChanged();
-        if (ok) lists::loadTags(m_listHolderA, [this](bool) { this->onListsChanged(); });
+    auto relevant = [this](bool isNlw, ListId id) {
+        if (!m_content) return false;
+        if (m_tab == Tab::Profile) return !isNlw;                       // Profile only reads AREDL / PC
+        if (m_tab == Tab::Discover) return isNlw ? m_dNlw : (!m_dNlw && m_dSrc == id);
+        return false;                                                   // Chat / Library do not show list data
+    };
+    lists::load(ListId::AREDL, m_listHolderA, [this, relevant](bool ok) {
+        if (relevant(false, ListId::AREDL)) this->onListsChanged();
+        if (ok) lists::loadTags(m_listHolderA, [this](bool) {
+            if (m_content && m_tab == Tab::Discover && !m_dNlw && m_dSrc == ListId::AREDL) this->onListsChanged();
+        });
     });
-    lists::load(ListId::PC, m_listHolderP, [this](bool) { this->onListsChanged(); });
-    nlw::load(m_nlwHolder, [this](bool) { this->onListsChanged(); });
+    lists::load(ListId::PC, m_listHolderP, [this, relevant](bool) {
+        if (relevant(false, ListId::PC)) this->onListsChanged();
+    });
+    nlw::load(m_nlwHolder, [this, relevant](bool) {
+        if (relevant(true, ListId::AREDL)) this->onListsChanged();
+    });
 }
 
 void CoachPopup::onListsChanged() {
-    if (!m_content) return;
-    if (m_tab == Tab::Discover || m_tab == Tab::Profile) rebuild();
-    else refreshChrome();
+    if (!m_content || m_listsRebuildQueued) return;
+    if (m_tab != Tab::Discover && m_tab != Tab::Profile) return;
+    m_listsRebuildQueued = true;
+    this->defer([this] {                    // coalesces bursts and never rebuilds during a touch callback
+        m_listsRebuildQueued = false;
+        if (!m_content) return;
+        if (m_tab == Tab::Discover || m_tab == Tab::Profile) rebuild();
+    });
 }
 
 void CoachPopup::openLevel(int id) {
@@ -471,7 +493,7 @@ void CoachPopup::buildChat() {
 CCNode* CoachPopup::createCard(ChatMessage const& msg) {
     bool isUser = msg.kind == ChatMessage::Kind::User;
     bool isConsent = msg.kind == ChatMessage::Kind::Consent;
-    std::string clean = isUser ? msg.text : txt::sanitizeForChat(msg.text);
+    std::string clean = isUser ? msg.text : isConsent ? tr(S::CONSENT, m_ui) : txt::sanitizeForChat(msg.text);
 
     constexpr float cardW = CW - 16.f, headerH = 18.f, padX = 8.f, padY = 6.f;
     auto lbl = wrapLabel(clean, 0.62f, cardW - padX * 2.f, isUser ? ccColor3B{215, 242, 255} : ccColor3B{245, 245, 245});
@@ -492,6 +514,7 @@ CCNode* CoachPopup::createCard(ChatMessage const& msg) {
         auto spr = ButtonSprite::create(label.c_str(), "goldFont.fnt", bgSpr, 0.45f);
         spr->setScale(0.34f);
         auto btn = CCMenuItemExt::createSpriteExtra(spr, [cb](CCObject*) { cb(); });
+        btn->updateSprite();     // so getContentSize() below is the real scaled size
         menu->addChild(btn);
         acts.push_back(btn);
     };
@@ -570,8 +593,11 @@ void CoachPopup::setWaiting(bool w) {
 void CoachPopup::onSendOrStop() {
     if (m_waiting) {
         ++m_reqId;                 // late replies are ignored
+        m_chatHolder.cancel();     // and the requests are aborted
+        m_searchHolder.cancel();
         setWaiting(false);
         m_hasPending = false;
+        m_pendingHits.clear();
         return;
     }
     if (m_input) this->submit(m_input->getString());
@@ -595,16 +621,18 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     ctx.ui = m_ui;
     ctx.focus = &m_focus;
     ctx.profile = &m_profile;
-    bool online = brain::available() && cfg::consent() != 2;
+    bool onlineAllowed = brain::available();
+    bool online = onlineAllowed && cfg::consent() != 2;   // auto use: declined users are not asked again automatically
     ctx.onlineAvailable = online;
     LocalAnswer la = router::answer(text, ctx);
 
-    bool wantOnline = online && (forceOnline || !la.data || websearch::wants(text));
+    // Explicit "Online" button (forceOnline) may re-ask for consent after an earlier "No".
+    bool wantOnline = onlineAllowed && (forceOnline || (cfg::consent() != 2 && (!la.data || websearch::wants(text))));
     if (!wantOnline) {
-        respondLocal(la, text, online);
+        respondLocal(la, text, onlineAllowed);
         return;
     }
-    if (cfg::consent() == 0) {
+    if (cfg::consent() != 1) {          // 0 = never asked, 2 = declined before: ask/confirm on explicit request
         askConsent(text, la);
         return;
     }
@@ -622,9 +650,11 @@ void CoachPopup::respondLocal(LocalAnswer const& la, std::string const& question
 }
 
 void CoachPopup::askConsent(std::string const& question, LocalAnswer const& la) {
+    bool wasPending = m_hasPending;
     m_hasPending = true;
     m_pendingQuestion = question;
     m_pendingLocal = la;
+    if (wasPending) return;     // reuse the Yes/No card already on screen; it answers the latest pending question
     ChatMessage c;
     c.kind = ChatMessage::Kind::Consent;
     c.text = tr(S::CONSENT, m_ui);
@@ -643,16 +673,22 @@ void CoachPopup::onConsent(bool yes) {
         auto q = m_pendingQuestion;
         auto la = m_pendingLocal;
         if (yes) startOnline(q, la);
-        else respondLocal(la, q, false);
+        else respondLocal(la, q, brain::available());   // keeps the bubble's Online button, which can re-ask consent
     });
 }
 
 std::vector<int> CoachPopup::verifiedIds(std::string const& text, LocalAnswer const& la) const {
     std::vector<int> out;
+    auto add = [&](int id) {
+        if (id <= 0 || out.size() >= 3) return;
+        if (std::find(out.begin(), out.end(), id) != out.end()) return;
+        out.push_back(id);
+    };
+    for (int id : la.ids) add(id);                 // IDs already verified by the local data layer
     for (int id : txt::extractIDs(text, 6)) {
         bool ok = lists::isKnown(id) || id == m_focus.id ||
                   std::find(la.ids.begin(), la.ids.end(), id) != la.ids.end();
-        if (ok && out.size() < 3) out.push_back(id);      // never offer an ID the model may have invented
+        if (ok) add(id);                           // never offer an ID the model may have invented
     }
     return out;
 }
@@ -660,18 +696,20 @@ std::vector<int> CoachPopup::verifiedIds(std::string const& text, LocalAnswer co
 void CoachPopup::startOnline(std::string const& question, LocalAnswer const& la) {
     m_pendingQuestion = question;
     m_pendingLocal = la;
+    m_pendingHits.clear();
     int rid = ++m_reqId;
     setWaiting(true);
-    if (websearch::wants(question)) {            // songs / Newgrounds / "search the web": add unverified web results as context
-        websearch::run(m_searchHolder, websearch::makeQuery(question), [this, rid, question, la](bool ok, std::vector<SearchHit> hits) {
-            if (rid != m_reqId || !m_waiting) return;
-            LocalAnswer la2 = la;
-            if (ok) la2.grounding += "\nWEB RESULTS (unverified, from a web search):\n" + websearch::format(hits);
-            this->sendAsk(rid, question, la2);
-        });
-        return;
-    }
-    sendAsk(rid, question, la);
+    // Always ground open-ended answers with fresh keyless web results; if the search fails we still ask with local grounding.
+    websearch::run(m_searchHolder, websearch::makeQuery(question), [this, rid, question, la](bool ok, std::vector<SearchHit> hits) {
+        if (rid != m_reqId || !m_waiting) return;
+        LocalAnswer la2 = la;
+        if (ok && !hits.empty()) {
+            m_pendingHits = hits;        // kept so a failed/rate-limited AI answer can still show them
+            la2.grounding += "\nWEB RESULTS (live web search, unverified - may be wrong or outdated; use only if relevant):\n" +
+                             websearch::format(hits);
+        }
+        this->sendAsk(rid, question, la2);
+    });
 }
 
 void CoachPopup::sendAsk(int rid, std::string const& question, LocalAnswer const& la) {
@@ -686,34 +724,50 @@ void CoachPopup::sendAsk(int rid, std::string const& question, LocalAnswer const
     }
     if (turns.empty() || turns.back().role != "user") turns.push_back({"user", question});
 
+    m_elapsed = 0.f;      // web search time does not eat the AI timeout
     std::string profileSummary = cfg::shareProfile() ? router::compactProfile(m_profile) : std::string();
     std::string sys = brain::systemPrompt(la.lang, cfg::concise(), la.grounding, m_focus, profileSummary);
-    brain::ask(m_chatHolder, std::move(sys), std::move(turns), [this, rid](bool ok, std::string out) {
-        this->finishOnline(rid, ok, std::move(out));
+    brain::ask(m_chatHolder, std::move(sys), std::move(turns), [this, rid](bool ok, std::string out, bool rateLimited) {
+        this->finishOnline(rid, ok, std::move(out), rateLimited);
     });
 }
 
-void CoachPopup::finishOnline(int rid, bool ok, std::string out) {
+void CoachPopup::finishOnline(int rid, bool ok, std::string out, bool rateLimited) {
     if (rid != m_reqId || !m_waiting) return;           // cancelled, timed out or superseded
     ++m_reqId;
     setWaiting(false);
     auto la = m_pendingLocal;
     auto q = m_pendingQuestion;
+    auto hits = std::move(m_pendingHits);
+    m_pendingHits.clear();
     if (ok) {
         ChatMessage c;
         c.text = out;
         c.ids = verifiedIds(out, la);
         appendMessage(std::move(c));
+        if (la.gddlLookup > 0) startGddl(la.gddlLookup, la.lang);
         return;
     }
+    // One single coach bubble: friendly notice + the local answer (+ live web hits we already fetched), never two stacked messages.
+    std::string note = rateLimited ? std::string(tr(S::ERR_RATE_LIMIT, m_ui)) : trf(S::ERR_ONLINE_FMT, m_ui, {out});
+    std::string localText = txt::trim(la.text);
+    std::string web = websearch::formatShort(hits);
+    if (!web.empty()) web = std::string(tr(S::WEB_UNVERIFIED, m_ui)) + "\n" + web;
     ChatMessage e;
-    e.text = trf(S::ERR_ONLINE_FMT, m_ui, {out});
+    e.kind = ChatMessage::Kind::Coach;
+    e.text = localText.empty() || localText == note ? note : note + "\n\n" + localText;
+    if (!web.empty()) e.text += "\n\n" + web;
+    e.ids = la.ids;
+    e.canAskOnline = true;             // any failed online attempt can be retried from the bubble
+    e.question = q;
     appendMessage(std::move(e));
-    respondLocal(la, q, false);
+    if (la.gddlLookup > 0) startGddl(la.gddlLookup, la.lang);
 }
 
 void CoachPopup::startGddl(int id, Lang L) {
-    lists::gddl(m_gddlHolder, id, [this, L](bool ok, double tier, double enj, bool hasEnj) {
+    int gen = m_gddlGen;
+    lists::gddl(m_gddlHolder, id, [this, L, gen](bool ok, double tier, double enj, bool hasEnj) {
+        if (gen != m_gddlGen) return;      // chat was cleared meanwhile
         ChatMessage c;
         if (!ok) c.text = tr(S::L_GDDL_NONE, L);
         else if (hasEnj) c.text = trf(S::L_GDDL_FMT, L, {num(tier, 0), num(enj, 1)});
@@ -732,8 +786,15 @@ void CoachPopup::onClear() {
     m_clearArmed = false;
     setButton(m_clearBtn, tr(S::BTN_CLEAR, m_ui), "GJ_button_06.png", 0.5f, 0.55f);
     ++m_reqId;
+    ++m_gddlGen;
+    m_chatHolder.cancel();
+    m_searchHolder.cancel();
+    m_gddlHolder.cancel();     // no stale GDDL bubble after Clear
     m_waiting = false;
     m_hasPending = false;
+    m_pendingLocal = LocalAnswer{};
+    m_pendingQuestion.clear();
+    m_pendingHits.clear();
     m_history.clear();
     Mod::get()->setSavedValue(historyKey(), matjson::Value::array());
     addGreeting();
@@ -819,15 +880,18 @@ void CoachPopup::buildDiscover() {
         makeButton(menu, tr(m_dNlw ? nModes[i] : aModes[i], m_ui), m_dMode == i ? "GJ_button_01.png" : "GJ_button_04.png", 0.5f, 0.55f,
                    {X0 + 34.f + i * 66.f, row2}, [this, i] { this->defer([this, i] { m_dMode = i; m_dStart = 1; rebuild(); }); });
     }
-    size_t total = m_dNlw ? nlw::all().size() : lists::all(m_dSrc).size();
+    size_t total = m_dNlw ? (nlw::state() == nlw::State::Ready ? nlw::all().size() : 0) : lists::all(m_dSrc).size();
     if (m_dMode == 3) {
-        makeButton(menu, "-20", "GJ_button_04.png", 0.5f, 0.5f, {X0 + 300.f, row2}, [this] {
+        if (total == 0 || static_cast<size_t>(m_dStart) > total) m_dStart = 1;
+        size_t last = total == 0 ? 0 : std::min<size_t>(static_cast<size_t>(m_dStart) + 19, total);
+        makeButton(menu, "-20", "GJ_button_04.png", 0.5f, 0.5f, {X0 + 284.f, row2}, [this] {
             this->defer([this] { m_dStart = std::max(1, m_dStart - 20); rebuild(); });
         });
         makeButton(menu, "+20", "GJ_button_04.png", 0.5f, 0.5f, {X0 + 372.f, row2}, [this, total] {
-            this->defer([this, total] { if (static_cast<size_t>(m_dStart + 20) <= total) m_dStart += 20; rebuild(); });
+            this->defer([this, total] { if (total > 0 && static_cast<size_t>(m_dStart) + 20 <= total) m_dStart += 20; rebuild(); });
         });
-        m_content->addChild(makeLabel(std::to_string(m_dStart) + "-" + std::to_string(m_dStart + 19), "chatFont.fnt", 0.5f, {X0 + 336.f, row2}));
+        std::string range = total == 0 ? std::string("-") : std::to_string(m_dStart) + "-" + std::to_string(last);
+        m_content->addChild(makeLabel(range, "chatFont.fnt", 0.5f, {X0 + 328.f, row2}));
     }
 
     float listTop = row2 - 18.f;
@@ -839,10 +903,10 @@ void CoachPopup::buildDiscover() {
     if (m_dNlw) {
         if (nlw::state() != nlw::State::Ready) {
             bool failed = nlw::state() == nlw::State::Failed;
-            m_content->addChild(makeLabel(failed ? tr(S::N_FAIL, m_ui) : tr(S::LISTS_LOADING, m_ui), "chatFont.fnt", 0.6f, {X0 + CW / 2.f, Y0 + CH / 2.f}));
+            m_content->addChild(makeLabel(failed ? tr(S::N_FAIL, m_ui) : tr(S::LISTS_LOADING, m_ui), "chatFont.fnt", 0.6f, {X0 + CW / 2.f, Y0 + listH / 2.f + 10.f}));
             if (failed || nlw::state() == nlw::State::Idle) {
-                makeButton(menu, tr(S::BTN_REFRESH, m_ui), "GJ_button_01.png", 0.6f, 0.6f, {X0 + CW / 2.f, Y0 + CH / 2.f - 28.f}, [this] {
-                    this->defer([this] { nlw::setState(nlw::State::Idle); nlw::load(m_nlwHolder, [this](bool) { this->onListsChanged(); }); rebuild(); });
+                makeButton(menu, tr(S::BTN_REFRESH, m_ui), "GJ_button_01.png", 0.6f, 0.6f, {X0 + CW / 2.f, Y0 + listH / 2.f - 22.f}, [this] {
+                    this->defer([this] { nlw::setState(nlw::State::Idle); nlw::load(m_nlwHolder, [this](bool) { if (m_tab == Tab::Discover && m_dNlw) this->onListsChanged(); }); rebuild(); });
                 });
             }
             return;
@@ -865,9 +929,9 @@ void CoachPopup::buildDiscover() {
     } else {
         auto st = lists::state(m_dSrc);
         if (st != lists::State::Ready) {
-            m_content->addChild(makeLabel(st == lists::State::Failed ? tr(S::LISTS_FAIL, m_ui) : tr(S::LISTS_LOADING, m_ui), "chatFont.fnt", 0.7f, {X0 + CW / 2.f, Y0 + CH / 2.f}));
+            m_content->addChild(makeLabel(st == lists::State::Failed ? tr(S::LISTS_FAIL, m_ui) : tr(S::LISTS_LOADING, m_ui), "chatFont.fnt", 0.7f, {X0 + CW / 2.f, Y0 + listH / 2.f + 10.f}));
             if (st == lists::State::Failed || st == lists::State::Idle) {
-                makeButton(menu, tr(S::BTN_REFRESH, m_ui), "GJ_button_01.png", 0.6f, 0.6f, {X0 + CW / 2.f, Y0 + CH / 2.f - 28.f}, [this] {
+                makeButton(menu, tr(S::BTN_REFRESH, m_ui), "GJ_button_01.png", 0.6f, 0.6f, {X0 + CW / 2.f, Y0 + listH / 2.f - 22.f}, [this] {
                     this->defer([this] { startListsLoad(); rebuild(); });
                 });
             }
@@ -890,7 +954,7 @@ void CoachPopup::buildDiscover() {
             add(txt::join(l->tags, ", "));
             bool done = profile::completed(l->gdId);
             int id = l->gdId;
-            rows.push_back(levelRow(rw, "#" + std::to_string(l->pos) + "  " + l->name, t2, done ? "DONE" : "", done, id, openLbl,
+            rows.push_back(levelRow(rw, "#" + std::to_string(l->pos) + "  " + l->name, t2, done ? tr(S::D_DONE, m_ui) : "", done, id, openLbl,
                                     [this, id] { this->openLevel(id); }));
         }
     }
@@ -961,6 +1025,7 @@ void CoachPopup::buildLibrary() {
         auto btn = CCMenuItemExt::createSpriteExtra(spr, [this, e](CCObject*) {
             this->defer([this, e] { m_libEntry = e; rebuild(); });
         });
+        btn->updateSprite();
         btn->setPosition({btn->getContentSize().width / 2.f + 6.f, rowH / 2.f});
         rm->addChild(btn);
         rows.push_back(row);

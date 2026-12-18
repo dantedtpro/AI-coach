@@ -39,17 +39,48 @@ std::string attr(std::string const& tag, std::string const& name) {
 
 bool wants(std::string const& q) {
     std::string p = " " + txt::join(txt::tokens(q), " ") + " ";
-    return has(p, " cancion") || has(p, " song") || has(p, " musica ") || has(p, " music ") || has(p, "newgrounds") ||
-           has(p, " artista") || has(p, " artist") || has(p, " google ") || has(p, " internet ") || has(p, " busca en la web") ||
-           has(p, " search the web") || has(p, " search online") || has(p, " noticias ") || has(p, " news ");
+    return has(p, " cancion") || has(p, " song") || has(p, " musica") || has(p, " music") || has(p, "newgrounds") ||
+           has(p, " artista") || has(p, " artist") || has(p, " soundtrack ") || has(p, " album ") || has(p, " banda ") ||
+           has(p, " google ") || has(p, " internet ") || has(p, " busca en la web") || has(p, " busca en internet") ||
+           has(p, " buscar en internet") || has(p, " busca online") || has(p, " busca en google") || has(p, " googlea ") ||
+           has(p, " search the web") || has(p, " search online") || has(p, " search for ") || has(p, " look up ") ||
+           has(p, " investiga ") || has(p, " averigua ") || has(p, " noticias ") || has(p, " news ") ||
+           has(p, " novedades ") || has(p, " ultimas ") || has(p, " ultimo ") || has(p, " ultima ") || has(p, " latest ") ||
+           has(p, " actualizacion ") || has(p, " update ") || has(p, " parche ") || has(p, " patch ") ||
+           has(p, " que paso con") || has(p, " what happened ") || has(p, " when did ") || has(p, " cuando salio ") ||
+           has(p, " fecha de salida") || has(p, " release date") || has(p, " torneo ") || has(p, " tournament ") ||
+           has(p, " evento ") || has(p, " concurso ") || has(p, " contest ") || has(p, " discord ") || has(p, " reddit ") ||
+           has(p, " fandom ") || has(p, " wiki ") || has(p, " quien hizo ") || has(p, " quien creo ") ||
+           has(p, " who made ") || has(p, " who created ") || has(p, " precio ") || has(p, " comprar ");
 }
 
 std::string makeQuery(std::string const& q) {
-    std::string s = txt::truncateUtf8(txt::trim(q), 120);
+    std::string s = txt::trim(txt::truncateUtf8(txt::trim(q), 120));
     std::string f = txt::fold(s);
+    static const char* kPrefixes[] = {"busca en internet ", "busca en la web ", "busca en google ", "buscar en internet ",
+                                      "search the web for ", "search the web ", "search online for ", "search online ",
+                                      "search for ", "look up ", "investiga ", "averigua ", "googlea "};
+    auto asciiPrefix = [&](char const* pref, size_t n) {   // case-insensitive on ASCII, byte offsets match the original
+        if (s.size() <= n) return false;
+        for (size_t i = 0; i < n; ++i) {
+            char a = s[i];
+            if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
+            if (a != pref[i]) return false;
+        }
+        return true;
+    };
+    for (auto* pref : kPrefixes) {
+        size_t n = std::char_traits<char>::length(pref);
+        if (asciiPrefix(pref, n)) {
+            s = txt::trim(s.substr(n));
+            f = txt::fold(s);
+            break;
+        }
+    }
     if (f.find("geometry dash") == std::string::npos && f.find("newgrounds") == std::string::npos) s += " geometry dash";
-    if ((f.find("cancion") != std::string::npos || f.find("song") != std::string::npos || f.find("music") != std::string::npos) &&
-        f.find("newgrounds") == std::string::npos) s += " newgrounds audio";
+    bool song = f.find("cancion") != std::string::npos || f.find("song") != std::string::npos || f.find("music") != std::string::npos ||
+                f.find("soundtrack") != std::string::npos || f.find("album") != std::string::npos;
+    if (song && f.find("newgrounds") == std::string::npos) s += " newgrounds audio";
     return s;
 }
 
@@ -118,4 +149,17 @@ std::string format(std::vector<SearchHit> const& hits, size_t maxChars) {
     }
     return s;
 }
+
+std::string formatShort(std::vector<SearchHit> const& hits, size_t max) {
+    std::string s;
+    size_t n = 0;
+    for (auto const& h : hits) {
+        if (n >= max) break;
+        if (h.title.empty()) continue;
+        if (!s.empty()) s += "\n";
+        s += std::to_string(++n) + ". " + txt::truncateUtf8(h.title, 70);
+        if (!h.url.empty()) s += " - " + txt::truncateUtf8(h.url, 90);
+    }
+    return s;
 }
+} // namespace websearch

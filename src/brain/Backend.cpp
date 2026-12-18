@@ -50,7 +50,10 @@ std::string systemPrompt(Lang lang, bool concise, std::string const& grounding, 
         "- Reply in " + std::string(langName[static_cast<int>(lang)]) + ".\n"
         "- Plain text only: no markdown, no emoji, no tables. Short paragraphs or numbered steps.\n"
         "- " + std::string(concise ? "Be brief: at most 6 short lines." : "Be clear and practical; at most about 180 words.") + "\n"
-        "- The DATA block below is verified and authoritative. Use it first.\n"
+        "- The DATA block below is verified and authoritative. Use it first. WEB RESULTS and guide excerpts inside DATA are "
+        "live context but may be wrong or outdated; only use what is relevant.\n"
+        "- Ground your answer in DATA. If DATA does not cover the question, give brief general GD guidance and say it is not "
+        "verified live data; never claim to have checked a page that is not in DATA.\n"
         "- NEVER invent level IDs, ranks, creators or verifiers. Only mention a level ID if it appears in DATA or the player's message. "
         "If you are not sure of a fact, say so.\n"
         "- WEB RESULTS inside DATA come from a web search and may be wrong or irrelevant. For songs or artists only suggest ones that appear there \n"
@@ -94,47 +97,78 @@ struct Chain : std::enable_shared_from_this<Chain> {
     std::vector<Ep> eps;
     matjson::Value msgs;
     lists::Holder* holder = nullptr;
-    std::function<void(bool, std::string)> cb;
+    std::function<void(bool, std::string, bool)> cb;
 
     // Picks a text model for the keyless service from its own model list (best effort, cached for the session).
     static std::string& discovered() { static std::string m; return m; }
-    static int& discoveryState() { static int s = 0; return s; }   // 0 not tried, 1 done
+    static int& discoveryState() { static int s = 0; return s; }   // 0 not fetched yet, 1 fetched (or service answered)
 
-    void run(size_t i, std::string lastErr) {
-        if (i >= eps.size()) return cb(false, lastErr.empty() ? "no endpoint" : lastErr);
+    static bool isTextModel(matjson::Value& m) {
+        std::string n;
+        if (m.isString()) {
+            n = m.asString().unwrapOr("");
+        } else if (m.isObject()) {
+            n = m["name"].asString().unwrapOr("");
+            auto out = m["output_modalities"];
+            if (out.isArray()) {
+                if (auto a = out.asArray()) {
+                    bool text = false;
+                    for (auto& x : a.unwrap()) {
+                        auto s = x.asString();
+                        if (s && s.unwrap() == "text") text = true;
+                    }
+                    if (!text) return false;
+                }
+            }
+        }
+        if (n.empty()) return false;
+        std::string f = txt::fold(n);
+        static const char* bad[] = {"audio", "image", "video", "music", "whisper", "tts", "midijourney", "unity",
+                                    "flux", "sdxl", "seedream", "kontext", "veo", "sora", "embed", "nanobanana"};
+        for (auto const* b : bad) if (f.find(b) != std::string::npos) return false;
+        return true;
+    }
+
+    void run(size_t i, std::string lastErr, bool lastRate = false) {
+        if (i >= eps.size()) return cb(false, lastErr.empty() ? std::string("no endpoint") : lastErr, lastRate);
         auto const& ep = eps[i];
         if (ep.discover && discoveryState() == 0) {
             web::WebRequest mreq;
             auto self = shared_from_this();
-            holder->spawn(mreq.get("https://text.pollinations.ai/models"), [self, i, lastErr](web::WebResponse res) {
-                discoveryState() = 1;
+            holder->spawn(mreq.get("https://text.pollinations.ai/models"), [self, i, lastErr, lastRate](web::WebResponse res) {
+                std::vector<std::string> names;
+                bool gotList = false;
                 if (res.ok()) {
                     if (auto js = res.json()) {
                         auto root = js.unwrap();
-                        std::vector<std::string> names;
                         if (root.isArray()) {
+                            gotList = true;
                             if (auto arr = root.asArray()) {
                                 for (auto& m : arr.unwrap()) {
-                                    std::string n;
-                                    if (m.isString()) n = m.asString().unwrapOr("");
-                                    else if (m.isObject()) n = m["name"].asString().unwrapOr("");
-                                    std::string f = txt::fold(n);
-                                    if (n.empty() || f.find("audio") != std::string::npos || f.find("image") != std::string::npos ||
-                                        f.find("midijourney") != std::string::npos || f.find("unity") != std::string::npos) continue;
-                                    names.push_back(n);
+                                    if (!Chain::isTextModel(m)) continue;
+                                    names.push_back(m.isString() ? m.asString().unwrapOr("") : m["name"].asString().unwrapOr(""));
                                 }
                             }
                         }
-                        for (char const* pref : {"openai-fast", "openai", "mistral", "llama", "gemini"})
-                            for (auto const& n : names) if (n == pref && discovered().empty()) discovered() = n;
-                        if (discovered().empty() && !names.empty()) discovered() = names.front();
                     }
                 }
-                self->run(i, lastErr);
+                if (gotList || !names.empty()) discoveryState() = 1;   // valid model list seen; do not re-fetch on every question
+                for (char const* pref : {"openai-fast", "openai", "mistral", "llama", "gemini", "gpt-oss"})
+                    for (auto const& n : names) if (n == pref && discovered().empty()) discovered() = n;
+                if (discovered().empty() && !names.empty()) discovered() = names.front();
+                // A failed /models call leaves discoveryState at 0 (retried on the next question), but the chat request
+                // still goes out with the default model. Call request() directly: run() would re-enter discovery forever.
+                self->request(i, std::move(lastErr), lastRate);
             });
             return;
         }
-        std::string model = ep.discover ? discovered() : ep.model;
+        request(i, std::move(lastErr), lastRate);
+    }
+
+    void request(size_t i, std::string lastErr, bool lastRate) {
+        if (i >= eps.size()) return cb(false, lastErr.empty() ? std::string("no endpoint") : lastErr, lastRate);
+        auto const& ep = eps[i];
+        std::string model = ep.discover ? (discovered().empty() ? std::string("openai-fast") : discovered()) : ep.model;
         auto body = matjson::makeObject({{"messages", msgs}, {"temperature", 0.4}, {"max_tokens", 800}, {"stream", false}});
         if (!model.empty()) body["model"] = model;
         web::WebRequest req;
@@ -142,20 +176,38 @@ struct Chain : std::enable_shared_from_this<Chain> {
         if (!ep.token.empty()) req.header("Authorization", "Bearer " + ep.token);
         req.bodyJSON(body);
         auto self = shared_from_this();
-        holder->spawn(req.post(ep.url), [self, i](web::WebResponse res) {
-            auto next = [&](std::string err) { self->run(i + 1, std::move(err)); };
+        holder->spawn(req.post(ep.url), [self, i, lastRate](web::WebResponse res) {
+            auto next = [&](std::string err, bool rate = false) { self->run(i + 1, std::move(err), lastRate || rate); };
             auto json = res.json();
             if (!res.ok()) {
                 std::string msg = "HTTP " + std::to_string(res.code());
+                bool rate = res.code() == 402 || res.code() == 429;
                 if (json) {
                     auto v = json.unwrap();
                     if (v.isObject()) {
                         auto e = v["error"];
-                        if (e.isObject()) { if (auto m = e["message"].asString()) msg += ": " + txt::truncateUtf8(m.unwrap(), 160); }
-                        else if (auto s = e.asString()) msg += ": " + txt::truncateUtf8(s.unwrap(), 160);
+                        if (e.isObject()) {
+                            if (auto c = e["code"].asString()) {
+                                auto cs = c.unwrap();
+                                if (cs.find("FREE_LIMIT") != std::string::npos || cs.find("RATE") != std::string::npos ||
+                                    cs.find("rate") != std::string::npos)
+                                    rate = true;
+                                if (!cs.empty()) msg += " [" + txt::truncateUtf8(cs, 40) + "]";
+                            }
+                            if (auto m = e["message"].asString()) msg += ": " + txt::truncateUtf8(m.unwrap(), 160);
+                        } else if (auto s = e.asString()) {
+                            msg += ": " + txt::truncateUtf8(s.unwrap(), 160);
+                        } else if (auto m = v["message"].asString()) {
+                            msg += ": " + txt::truncateUtf8(m.unwrap(), 160);
+                        }
                     }
                 }
-                return next(msg);
+                std::string f = txt::fold(msg);
+                if (f.find("free_limit") != std::string::npos || f.find("rate limit") != std::string::npos ||
+                    f.find("rate-limit") != std::string::npos || f.find("ratelimit") != std::string::npos ||
+                    f.find("too many request") != std::string::npos || f.find("quota") != std::string::npos)
+                    rate = true;
+                return next(msg, rate);
             }
             if (!json) return next("invalid JSON");
             auto data = json.unwrap();
@@ -170,16 +222,17 @@ struct Chain : std::enable_shared_from_this<Chain> {
             if (!content) return next("empty reply");
             std::string out = txt::sanitizeForChat(stripThink(content.unwrap()));
             if (out.empty()) return next("empty reply");
-            self->cb(true, txt::truncateUtf8(out, 3500));
+            self->cb(true, txt::truncateUtf8(out, 3500), false);
         });
     }
 };
 } // namespace
 
-void ask(lists::Holder& holder, std::string system, std::vector<Turn> turns, std::function<void(bool, std::string)> cb) {
+void ask(lists::Holder& holder, std::string system, std::vector<Turn> turns,
+         std::function<void(bool ok, std::string textOrError, bool rateLimited)> cb) {
     auto chain = std::make_shared<Chain>();
     chain->eps = endpoints();
-    if (chain->eps.empty()) return cb(false, "no endpoint");
+    if (chain->eps.empty()) return cb(false, "no endpoint", false);
     chain->msgs = matjson::Value::array();
     chain->msgs.push(matjson::makeObject({{"role", "system"}, {"content", system}}));
     for (auto const& t : turns)

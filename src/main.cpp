@@ -16,6 +16,7 @@ class $modify(CoachMenuLayer, MenuLayer) {
             auto spr = ButtonSprite::create("Coach", "goldFont.fnt", "GJ_button_01.png", 0.7f);
             spr->setScale(0.7f);
             auto btn = CCMenuItemExt::createSpriteExtra(spr, [](CCObject*) { CoachPopup::open(); });
+            btn->updateSprite();
             btn->setID("coach-menu-btn"_spr);
             menu->addChild(btn);
             menu->updateLayout();
@@ -33,6 +34,7 @@ class $modify(CoachLevelInfoLayer, LevelInfoLayer) {
             auto btn = CCMenuItemExt::createSpriteExtra(spr, [this](CCObject*) {
                 CoachPopup::open(profile::fromLevel(this->m_level));
             });
+            btn->updateSprite();
             btn->setID("coach-level-btn"_spr);
             menu->addChild(btn);
             menu->updateLayout();
@@ -54,6 +56,7 @@ class $modify(CoachEditorPauseLayer, EditorPauseLayer) {
                 auto ed = LevelEditorLayer::get() ? LevelEditorLayer::get() : this->m_editorLayer;
                 CoachPopup::open(profile::fromEditor(ed));
             });
+            btn->updateSprite();
             btn->setID("coach-editor-btn"_spr);
             target->addChild(btn);
             target->updateLayout();

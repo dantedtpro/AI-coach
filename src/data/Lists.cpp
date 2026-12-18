@@ -206,6 +206,8 @@ void gddl(Holder& holder, int gdId, std::function<void(bool, double, double, boo
         if (!v.isObject()) return cb(false, 0, 0, false);
         auto rating = v["Rating"].asDouble();
         if (!rating) rating = v["rating"].asDouble();
+        if (!rating) rating = v["DefaultRating"].asDouble();     // listed tier when nobody rated the level yet
+        if (!rating) rating = v["defaultRating"].asDouble();
         if (!rating) return cb(false, 0, 0, false);
         auto enj = v["Enjoyment"].asDouble();
         if (!enj) enj = v["enjoyment"].asDouble();
