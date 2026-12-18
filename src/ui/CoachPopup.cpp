@@ -10,6 +10,7 @@
 #include <Geode/ui/GeodeUI.hpp>
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 
 using namespace geode::prelude;
 using namespace i18n;
@@ -18,8 +19,16 @@ namespace {
 
 constexpr float W = 520.f, H = 300.f;
 constexpr float X0 = 112.f, Y0 = 34.f, CW = 396.f, CH = 208.f;     // content area
+constexpr long long kCacheTtl = 6 * 3600;                           // reuse an online answer for 6 h
 
 std::string num(double v, int d) { char b[40]; std::snprintf(b, sizeof b, "%.*f", d, v); return b; }
+long long nowSec() { return static_cast<long long>(std::time(nullptr)); }
+std::string ageText(long long sec) {
+    if (sec < 60) sec = 60;
+    if (sec < 3600) return std::to_string(sec / 60) + " min";
+    if (sec < 48 * 3600) return std::to_string(sec / 3600) + " h";
+    return std::to_string(sec / (24 * 3600)) + " d";
+}
 
 void setButton(CCMenuItemSpriteExtra* btn, std::string const& label, char const* bg, float fontScale, float sprScale) {
     if (!btn) return;
@@ -237,9 +246,10 @@ bool CoachPopup::init() {
     m_profile = profile::scan();
     buildChrome();
     loadHistory();
+    loadAnswerCache();
     startListsLoad();
     showTab(Tab::Chat);
-    this->schedule(schedule_selector(CoachPopup::tick), 0.2f);
+    this->schedule(schedule_selector(CoachPopup::tick), 0.05f);
     return true;
 }
 
@@ -266,6 +276,7 @@ void CoachPopup::runDeferred(float) {
 
 void CoachPopup::tick(float dt) {
     if (!m_deferred.empty()) this->runDeferred(0.f);   // safety net in case scheduleOnce was dropped
+    guardScroll();                                     // rows scrolled out of view must never keep live buttons
     Lang wantUi = cfg::uiLang();                       // pick up a language change from Settings without reopening
     if (wantUi != m_ui) {
         m_ui = wantUi;
@@ -340,6 +351,7 @@ void CoachPopup::showTab(Tab t) {
 
 void CoachPopup::rebuild() {
     if (m_input) m_draft = m_input->getString();
+    m_scrollGuards.clear();
     m_content->removeAllChildren();
     m_scroll = nullptr;
     m_input = nullptr;
@@ -352,10 +364,51 @@ void CoachPopup::rebuild() {
         case Tab::Discover: buildDiscover(); break;
         case Tab::Library: buildLibrary(); break;
     }
+    collectScrollGuards();
+    guardScroll();
     refreshChrome();
 }
 
-void CoachPopup::startListsLoad() {
+void CoachPopup::collectScrollGuards() {
+    m_scrollGuards.clear();
+    if (!m_scroll || !m_scroll->m_contentLayer) return;
+    auto* sc = m_scroll;
+    for (auto* row : CCArrayExt<CCNode*>(sc->m_contentLayer->getChildren())) {
+        if (!row) continue;
+        std::vector<CCNode*> pending{row};
+        while (!pending.empty()) {
+            auto* n = pending.back();
+            pending.pop_back();
+            if (!n) continue;
+            if (auto* item = typeinfo_cast<CCMenuItem*>(n)) m_scrollGuards.push_back({sc, row, item});
+            if (auto* ch = n->getChildren()) for (auto* c : CCArrayExt<CCNode*>(ch)) pending.push_back(c);
+        }
+    }
+}
+
+void CoachPopup::guardScroll() {
+    if (!m_scroll || m_scrollGuards.empty()) return;
+    CCPoint a = m_scroll->convertToWorldSpace({0.f, 0.f});
+    CCSize scSize = m_scroll->getContentSize();
+    CCPoint b = m_scroll->convertToWorldSpace({scSize.width, scSize.height});
+    float minX = std::min(a.x, b.x), maxX = std::max(a.x, b.x);
+    float minY = std::min(a.y, b.y), maxY = std::max(a.y, b.y);
+    for (auto& g : m_scrollGuards) {
+        if (!g.row || !g.item) continue;
+        auto sz = g.item->getContentSize();
+        CCPoint c = g.item->convertToWorldSpace({sz.width * 0.5f, sz.height * 0.5f});
+        bool inView = g.row->isVisible() && c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY;
+        if (inView) {
+            if (!g.item->isEnabled()) g.item->setEnabled(true);
+            if (!g.item->isVisible()) g.item->setVisible(true);
+        } else {
+            if (g.item->isEnabled()) g.item->setEnabled(false);
+            if (g.item->isVisible()) g.item->setVisible(false);
+        }
+    }
+}
+
+void CoachPopup::startListsLoad(bool force) {
     auto relevant = [this](bool isNlw, ListId id) {
         if (!m_content) return false;
         if (m_tab == Tab::Profile) return !isNlw;                       // Profile only reads AREDL / PC
@@ -367,13 +420,13 @@ void CoachPopup::startListsLoad() {
         if (ok) lists::loadTags(m_listHolderA, [this](bool) {
             if (m_content && m_tab == Tab::Discover && !m_dNlw && m_dSrc == ListId::AREDL) this->onListsChanged();
         });
-    });
+    }, force);
     lists::load(ListId::PC, m_listHolderP, [this, relevant](bool) {
         if (relevant(false, ListId::PC)) this->onListsChanged();
-    });
+    }, force);
     nlw::load(m_nlwHolder, [this, relevant](bool) {
         if (relevant(true, ListId::AREDL)) this->onListsChanged();
-    });
+    }, force);
 }
 
 void CoachPopup::onListsChanged() {
@@ -449,6 +502,47 @@ void CoachPopup::saveHistory() {
         }
     }
     Mod::get()->setSavedValue(historyKey(), arr);
+}
+
+void CoachPopup::loadAnswerCache() {
+    m_answerCache.clear();
+    auto saved = Mod::get()->getSavedValue<matjson::Value>("answer-cache", matjson::Value::array());
+    if (!saved.isArray()) return;
+    auto arr = saved.asArray();
+    if (!arr) return;
+    long long now = nowSec();
+    for (auto const& item : arr.unwrap()) {
+        ocache::Entry e;
+        e.key = item["k"].asString().unwrapOr("");
+        e.answer = item["a"].asString().unwrapOr("");
+        e.at = static_cast<long long>(item["t"].asInt().unwrapOr(0));
+        if (e.key.empty() || e.answer.empty()) continue;
+        if (now - e.at > kCacheTtl || e.at > now + 300) continue;   // expired or clock-skewed
+        m_answerCache.push_back(std::move(e));
+    }
+}
+
+void CoachPopup::saveAnswerCache() {
+    auto arr = matjson::Value::array();
+    for (auto const& e : m_answerCache) {
+        arr.push(matjson::makeObject({{"k", e.key}, {"a", e.answer}, {"t", e.at}}));
+    }
+    Mod::get()->setSavedValue("answer-cache", arr);
+}
+
+bool CoachPopup::tryCachedAnswer(std::string const& question, LocalAnswer const& la, bool canOnline) {
+    long long now = nowSec();
+    auto* e = ocache::find(m_answerCache, ocache::keyOf(question), now, kCacheTtl);
+    if (!e) return false;
+    long long age = std::max(0LL, now - e->at);
+    ChatMessage c;
+    c.text = trf(S::CACHE_AGED_FMT, m_ui, {ageText(age)}) + "\n\n" + e->answer;
+    c.ids = verifiedIds(e->answer, la);
+    c.canAskOnline = canOnline;       // "Online" bypasses the cache and asks for a fresh reply
+    c.question = question;
+    appendMessage(std::move(c));
+    if (la.gddlLookup > 0) startGddl(la.gddlLookup, la.lang);
+    return true;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -547,6 +641,8 @@ CCNode* CoachPopup::createCard(ChatMessage const& msg) {
 
 void CoachPopup::scrollToBottom() {
     if (m_scroll) stackLayout(m_scroll, 6.f, 4.f, true);
+    collectScrollGuards();       // cards/typing indicator may have been added or re-parented
+    guardScroll();
 }
 
 void CoachPopup::appendMessage(ChatMessage m) {
@@ -632,6 +728,8 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
         respondLocal(la, text, onlineAllowed);
         return;
     }
+    // Explicit "Online" always asks for a fresh reply; ordinary questions reuse a recent answer first.
+    if (!forceOnline && tryCachedAnswer(text, la, onlineAllowed)) return;
     if (cfg::consent() != 1) {          // 0 = never asked, 2 = declined before: ask/confirm on explicit request
         askConsent(text, la);
         return;
@@ -741,6 +839,8 @@ void CoachPopup::finishOnline(int rid, bool ok, std::string out, bool rateLimite
     auto hits = std::move(m_pendingHits);
     m_pendingHits.clear();
     if (ok) {
+        ocache::put(m_answerCache, ocache::keyOf(q), out, nowSec());
+        saveAnswerCache();
         ChatMessage c;
         c.text = out;
         c.ids = verifiedIds(out, la);
@@ -842,7 +942,7 @@ void CoachPopup::buildProfile() {
     makeButton(menu, tr(S::BTN_REFRESH, m_ui), "GJ_button_01.png", 0.6f, 0.6f, {X0 + 50.f, Y0 + 14.f}, [this] {
         this->defer([this] {
             m_profile = profile::scan();
-            startListsLoad();
+            startListsLoad(true);
             rebuild();
         });
     });

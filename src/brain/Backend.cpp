@@ -103,6 +103,17 @@ struct Chain : std::enable_shared_from_this<Chain> {
     static std::string& discovered() { static std::string m; return m; }
     static int& discoveryState() { static int s = 0; return s; }   // 0 not fetched yet, 1 fetched (or service answered)
 
+    // /models can list provider-prefixed aliases ("openai/gpt-...:classic") or image models that the chat endpoint rejects.
+    static bool isChatAlias(std::string const& n) {
+        if (n.empty() || n.size() > 64) return false;
+        for (char c : n) {
+            bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                      c == '-' || c == '_' || c == '.';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
     static bool isTextModel(matjson::Value& m) {
         std::string n;
         if (m.isString()) {
@@ -155,7 +166,9 @@ struct Chain : std::enable_shared_from_this<Chain> {
                 if (gotList || !names.empty()) discoveryState() = 1;   // valid model list seen; do not re-fetch on every question
                 for (char const* pref : {"openai-fast", "openai", "mistral", "llama", "gemini", "gpt-oss"})
                     for (auto const& n : names) if (n == pref && discovered().empty()) discovered() = n;
-                if (discovered().empty() && !names.empty()) discovered() = names.front();
+                if (discovered().empty())
+                    for (auto const& n : names) if (Chain::isChatAlias(n)) { discovered() = n; break; }
+                // If no safe alias is found, discovered() stays empty and request() uses the known "openai-fast" default.
                 // A failed /models call leaves discoveryState at 0 (retried on the next question), but the chat request
                 // still goes out with the default model. Call request() directly: run() would re-enter discovery forever.
                 self->request(i, std::move(lastErr), lastRate);
@@ -165,7 +178,7 @@ struct Chain : std::enable_shared_from_this<Chain> {
         request(i, std::move(lastErr), lastRate);
     }
 
-    void request(size_t i, std::string lastErr, bool lastRate) {
+    void request(size_t i, std::string lastErr, bool lastRate, bool modelRetry = false) {
         if (i >= eps.size()) return cb(false, lastErr.empty() ? std::string("no endpoint") : lastErr, lastRate);
         auto const& ep = eps[i];
         std::string model = ep.discover ? (discovered().empty() ? std::string("openai-fast") : discovered()) : ep.model;
@@ -176,7 +189,7 @@ struct Chain : std::enable_shared_from_this<Chain> {
         if (!ep.token.empty()) req.header("Authorization", "Bearer " + ep.token);
         req.bodyJSON(body);
         auto self = shared_from_this();
-        holder->spawn(req.post(ep.url), [self, i, lastRate](web::WebResponse res) {
+        holder->spawn(req.post(ep.url), [self, i, lastRate, model, modelRetry](web::WebResponse res) {
             auto next = [&](std::string err, bool rate = false) { self->run(i + 1, std::move(err), lastRate || rate); };
             auto json = res.json();
             if (!res.ok()) {
@@ -207,6 +220,13 @@ struct Chain : std::enable_shared_from_this<Chain> {
                     f.find("rate-limit") != std::string::npos || f.find("ratelimit") != std::string::npos ||
                     f.find("too many request") != std::string::npos || f.find("quota") != std::string::npos)
                     rate = true;
+                if (res.code() == 400 && self->eps[i].discover && !modelRetry && model != "openai-fast" &&
+                    f.find("model") != std::string::npos &&
+                    (f.find("invalid") != std::string::npos || f.find("not found") != std::string::npos ||
+                     f.find("unknown") != std::string::npos || f.find("does not exist") != std::string::npos)) {
+                    discovered() = "openai-fast";     // the /models pick was rejected; retry once with the known-good alias
+                    return self->request(i, std::move(msg), lastRate || rate, true);
+                }
                 return next(msg, rate);
             }
             if (!json) return next("invalid JSON");

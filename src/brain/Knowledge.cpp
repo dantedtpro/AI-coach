@@ -556,9 +556,11 @@ std::vector<KbHit> search(const std::vector<std::string>& q, size_t maxHits) {
         float top = 0.f;
         for (auto& h : hits) top = std::max(top, h.score);
         if (top < 2.5f) {
+            const KbEntry* ov = nullptr;
+            for (auto& e : E) if (std::string(e.id) == "trig_overview") { ov = &e; break; }
             bool found = false;
-            for (auto& h : hits) if (std::string(h.entry->id) == "trig_overview") { h.score = 3.f; found = true; }
-            if (!found) hits.push_back({&E[0], 3.f});
+            for (auto& h : hits) if (h.entry == ov && ov) { h.score = 3.f; found = true; }
+            if (!found && ov) hits.push_back({ov, 3.f});
         }
     }
     std::sort(hits.begin(), hits.end(), [](const KbHit& a, const KbHit& b) { return a.score > b.score; });

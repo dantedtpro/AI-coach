@@ -118,9 +118,10 @@ void abortLoading() {
     }
 }
 
-void load(ListId id, Holder& holder, std::function<void(bool)> cb) {
+void load(ListId id, Holder& holder, std::function<void(bool)> cb, bool force) {
     auto& s = store(id);
-    if (s.st == State::Loading || s.st == State::Ready) return;
+    if (s.st == State::Loading || (s.st == State::Ready && !force)) return;
+    bool hadData = s.st == State::Ready && !s.v.empty();
     s.st = State::Loading;
 
     std::string url = id == ListId::AREDL
@@ -129,9 +130,9 @@ void load(ListId id, Holder& holder, std::function<void(bool)> cb) {
 
     web::WebRequest req;
     req.header("Accept", "application/json");
-    holder.spawn(req.get(url), [id, cb](web::WebResponse res) {
+    holder.spawn(req.get(url), [id, cb, hadData](web::WebResponse res) {
         auto& st = store(id);
-        auto fail = [&] { st.st = State::Failed; if (cb) cb(false); };
+        auto fail = [&] { st.st = hadData ? State::Ready : State::Failed; if (cb) cb(false); };   // a failed refresh keeps the old list
         if (!res.ok()) return fail();
         auto js = res.json();
         if (!js) return fail();

@@ -33,7 +33,7 @@ using Holder = geode::async::TaskHolder<geode::utils::web::WebResponse>;
 
 State state(ListId id);
 std::vector<ListLevel> const& all(ListId id);
-void load(ListId id, Holder& holder, std::function<void(bool ok)> cb);
+void load(ListId id, Holder& holder, std::function<void(bool ok)> cb, bool force = false);
 void loadTags(Holder& holder, std::function<void(bool ok)> cb);   // best effort: tag UUID -> name (endpoint NOT verified)
 void abortLoading();                                   // call when the owner of the holder dies
 

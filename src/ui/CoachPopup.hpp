@@ -15,6 +15,7 @@
 #include "../data/Profile.hpp"
 #include "../data/WebSearch.hpp"
 #include "../i18n/Strings.hpp"
+#include "../util/OnlineCache.hpp"
 
 struct ChatMessage {
     enum class Kind { User, Coach, Consent } kind = Kind::Coach;
@@ -50,6 +51,9 @@ protected:
     void appendMessage(ChatMessage m);
     void scrollToBottom();
     void submit(std::string text, bool forceOnline = false);
+    bool tryCachedAnswer(std::string const& question, LocalAnswer const& la, bool canOnline);
+    void loadAnswerCache();
+    void saveAnswerCache();
     void respondLocal(LocalAnswer const& la, std::string const& question, bool canOnline);
     void askConsent(std::string const& question, LocalAnswer const& la);
     void onConsent(bool yes);
@@ -71,8 +75,10 @@ protected:
     void addTextScroll(std::string const& text, float x, float y, float w, float h);
 
     // helpers
-    void startListsLoad();
+    void startListsLoad(bool force = false);
     void onListsChanged();
+    void collectScrollGuards();
+    void guardScroll();
     void openLevel(int id);
     std::string historyKey() const;
     void loadHistory();
@@ -109,9 +115,20 @@ protected:
     std::string m_pendingQuestion;
     LocalAnswer m_pendingLocal;
     std::vector<SearchHit> m_pendingHits;   // live web hits fetched for the current online question
+    std::vector<ocache::Entry> m_answerCache;   // recent online answers, reused on repeat questions
     bool m_inInputCb = false;
     bool m_listsRebuildQueued = false;
     int m_gddlGen = 0;     // bumps on Clear so a late GDDL reply cannot land in a fresh chat
+
+    // Buttons that live inside a ScrollLayer row/card. Geode hides rows outside the viewport but
+    // their CCMenuItems stay tappable unless we disable them ourselves (they could steal taps
+    // meant for the fixed controls outside the scroll area).
+    struct ScrollGuard {
+        geode::ScrollLayer* scroll = nullptr;
+        cocos2d::CCNode* row = nullptr;
+        cocos2d::CCMenuItem* item = nullptr;
+    };
+    std::vector<ScrollGuard> m_scrollGuards;
 
     // discover / library state
     ListId m_dSrc = ListId::AREDL;
