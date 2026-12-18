@@ -13,7 +13,7 @@ class $modify(CoachMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
         if (auto menu = this->getChildByID("right-side-menu")) {
-            auto spr = ButtonSprite::create("Coach", "goldFont.fnt", "GJ_button_01.png", 0.7f);
+            auto spr = ButtonSprite::create("IA", "goldFont.fnt", "GJ_button_01.png", 0.7f);
             spr->setScale(0.7f);
             auto btn = CCMenuItemExt::createSpriteExtra(spr, [](CCObject*) { CoachPopup::open(); });
             btn->updateSprite();
@@ -29,7 +29,7 @@ class $modify(CoachLevelInfoLayer, LevelInfoLayer) {
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
         if (auto menu = this->getChildByID("left-side-menu")) {
-            auto spr = ButtonSprite::create("Coach", "goldFont.fnt", "GJ_button_01.png", 0.7f);
+            auto spr = ButtonSprite::create("IA", "goldFont.fnt", "GJ_button_01.png", 0.7f);
             spr->setScale(0.62f);
             auto btn = CCMenuItemExt::createSpriteExtra(spr, [this](CCObject*) {
                 CoachPopup::open(profile::fromLevel(this->m_level));
@@ -50,7 +50,7 @@ class $modify(CoachEditorPauseLayer, EditorPauseLayer) {
         if (!target) target = this->getChildByID("info-menu");
         if (!target) target = this->getChildByID("small-actions-menu");
         if (target) {
-            auto spr = ButtonSprite::create("Coach", "goldFont.fnt", "GJ_button_01.png", 0.6f);
+            auto spr = ButtonSprite::create("IA", "goldFont.fnt", "GJ_button_01.png", 0.6f);
             spr->setScale(0.6f);
             auto btn = CCMenuItemExt::createSpriteExtra(spr, [this](CCObject*) {
                 auto ed = LevelEditorLayer::get() ? LevelEditorLayer::get() : this->m_editorLayer;

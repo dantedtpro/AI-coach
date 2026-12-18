@@ -159,6 +159,8 @@ std::string formatShort(std::vector<SearchHit> const& hits, size_t max) {
         if (!s.empty()) s += "\n";
         s += std::to_string(++n) + ". " + txt::truncateUtf8(h.title, 70);
         if (!h.url.empty()) s += " - " + txt::truncateUtf8(h.url, 90);
+        std::string sn = txt::trim(h.snippet);
+        if (!sn.empty()) s += "\n   " + txt::truncateUtf8(sn, 150);   // so a failed AI still leaves useful content
     }
     return s;
 }

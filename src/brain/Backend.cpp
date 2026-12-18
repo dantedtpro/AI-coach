@@ -72,7 +72,7 @@ std::string systemPrompt(Lang lang, bool concise, std::string const& grounding, 
 }
 
 namespace {
-struct Ep { std::string url, model, token; bool discover = false; };
+struct Ep { std::string url, model, token; bool discover = false; std::string label; };
 
 // Order: player's custom endpoint, the author's proxy, then free keyless fallbacks (community services: they can
 // disappear or change without notice; if every one fails the UI falls back to the local brain). VERIFY endpoints.
@@ -83,7 +83,14 @@ std::vector<Ep> endpoints() {
     if (!custom.empty()) v.push_back({custom, c.model, c.token});
     else if (!c.url.empty()) v.push_back({c.url, c.model, c.token});
     static const Ep kFallbacks[] = {
-        {"https://text.pollinations.ai/openai", "", "", true},   // model is discovered from /models (a fixed name started failing)
+        // OVHcloud AI Endpoints anonymous tier: no key, no account, EU-hosted, 2 requests/minute per IP and model.
+        // Different models have separate quotas, so the chain can fall through when one is limited.
+        {"https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions", "gpt-oss-120b", "", false, "OVHcloud"},
+        {"https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions", "Meta-Llama-3_3-70B-Instruct", "", false, "OVHcloud"},
+        {"https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions", "Mistral-Small-3.2-24B-Instruct-2506", "", false, "OVHcloud"},
+        // Pollinations Classic: no model field on purpose. 2026-12: its advertised aliases return 400
+        // ("Invalid model or alias: openai/gpt-6-luna:classic"), so this is now only a best-effort last resort.
+        {"https://text.pollinations.ai/openai", "", "", false, "Pollinations"},
     };
     for (auto const& e : kFallbacks) v.push_back(e);
     return v;
@@ -168,8 +175,8 @@ struct Chain : std::enable_shared_from_this<Chain> {
                     for (auto const& n : names) if (n == pref && discovered().empty()) discovered() = n;
                 if (discovered().empty())
                     for (auto const& n : names) if (Chain::isChatAlias(n)) { discovered() = n; break; }
-                // If no safe alias is found, discovered() stays empty and request() uses the known "openai-fast" default.
-                // A failed /models call leaves discoveryState at 0 (retried on the next question), but the chat request
+                // If no safe alias is found, discovered() stays empty and request() omits the model field
+                // (the service default). A failed /models call leaves discoveryState at 0, but the chat request
                 // still goes out with the default model. Call request() directly: run() would re-enter discovery forever.
                 self->request(i, std::move(lastErr), lastRate);
             });
@@ -181,7 +188,7 @@ struct Chain : std::enable_shared_from_this<Chain> {
     void request(size_t i, std::string lastErr, bool lastRate, bool modelRetry = false) {
         if (i >= eps.size()) return cb(false, lastErr.empty() ? std::string("no endpoint") : lastErr, lastRate);
         auto const& ep = eps[i];
-        std::string model = ep.discover ? (discovered().empty() ? std::string("openai-fast") : discovered()) : ep.model;
+        std::string model = ep.discover ? discovered() : ep.model;   // empty = let the service pick its default model
         auto body = matjson::makeObject({{"messages", msgs}, {"temperature", 0.4}, {"max_tokens", 800}, {"stream", false}});
         if (!model.empty()) body["model"] = model;
         web::WebRequest req;
@@ -193,7 +200,9 @@ struct Chain : std::enable_shared_from_this<Chain> {
             auto next = [&](std::string err, bool rate = false) { self->run(i + 1, std::move(err), lastRate || rate); };
             auto json = res.json();
             if (!res.ok()) {
-                std::string msg = "HTTP " + std::to_string(res.code());
+                auto const& cur = self->eps[i];
+                std::string msg = (cur.label.empty() ? std::string() : cur.label + " ") +
+                                  (res.code() > 0 ? "HTTP " + std::to_string(res.code()) : std::string("network error"));
                 bool rate = res.code() == 402 || res.code() == 429;
                 if (json) {
                     auto v = json.unwrap();
@@ -220,11 +229,11 @@ struct Chain : std::enable_shared_from_this<Chain> {
                     f.find("rate-limit") != std::string::npos || f.find("ratelimit") != std::string::npos ||
                     f.find("too many request") != std::string::npos || f.find("quota") != std::string::npos)
                     rate = true;
-                if (res.code() == 400 && self->eps[i].discover && !modelRetry && model != "openai-fast" &&
+                if (res.code() == 400 && self->eps[i].discover && !modelRetry && !model.empty() &&
                     f.find("model") != std::string::npos &&
                     (f.find("invalid") != std::string::npos || f.find("not found") != std::string::npos ||
                      f.find("unknown") != std::string::npos || f.find("does not exist") != std::string::npos)) {
-                    discovered() = "openai-fast";     // the /models pick was rejected; retry once with the known-good alias
+                    discovered().clear();            // the picked model was rejected; retry once WITHOUT a model field
                     return self->request(i, std::move(msg), lastRate || rate, true);
                 }
                 return next(msg, rate);
