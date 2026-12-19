@@ -17,8 +17,7 @@ jobs:
         with:
           sdk: latest
 
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: gd-ai-coach-windows
+          name: gd-coach-windows
           path: ${{ steps.build.outputs.build-output }}
