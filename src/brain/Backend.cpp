@@ -26,13 +26,127 @@ Config config() {
 
 std::string stripThink(std::string s) {
     for (;;) {
-        auto a = s.find("<think>");
+        auto a = s.find(">>>");
         if (a == std::string::npos) break;
-        auto b = s.find("</think>", a);
+        auto b = s.find("```", a);
         if (b == std::string::npos) { s.erase(a); break; }
         s.erase(a, b + 8 - a);
     }
     return s;
+}
+
+// --- Diccionario de términos de Geometry Dash (para que la IA entienda "fluke", "jump", "wave", etc.) ---
+// Cada término tiene: nombre, significado en español, y palabras clave relacionadas.
+struct GDDTerm {
+    std::string en;       // término en inglés (usado en el prompt)
+    std::string es;      // significado en español
+    std::vector<std::string> keywords;  // variantes/aliases
+};
+const std::vector<GDDTerm> kGDTerms = {
+    {"wave", "nivel wave (flotador)", {"wave", "flot", "float"}},
+    {"ship", "nivel ship (nave)", {"ship", "nave", "fly"}},
+    {"ball", "nivel ball (bola)", {"ball", "bola"}},
+    {"ufo", "nivel ufo", {"ufo", "ufo", "ufO"}},
+    {"robot", "nivel robot", {"robot", "roboto"}},
+    {"spider", "nivel spider (araña)", {"spider", "araña", "spider"}},
+    {"jet", "nivel jet", {"jet", "jetpack"}},
+    {"cube", "nivel cube (cubo)", {"cube", "cubo"}},
+    {"mini cube", "mini cube", {"mini cube", "minicube", "minicube"}},
+    {"demon", "nivel demon (demonio)", {"demon", "demonio", "extreme demon"}},
+    {"easy", "fácil", {"easy", "fácil", "easy"}},
+    {"medium", "mediano", {"medium", "mediano"}},
+    {"hard", "difícil", {"hard", "difícil", "hard"}},
+    {"insane", "insano", {"insane", "insano"}},
+    {"extreme demon", "extreme demon", {"extreme demon", "extreme demon", "extreme"}},
+    {"fluke", "levelo por suerte / fluke jump", {"fluke", "fluke", "suerte", "lucky", "jump by luck"}},
+    {"jump", "salto / jump skill", {"jump", "salto", "jump skill"}},
+    {"speed", "velocidad / speed", {"speed", "velocidad", "speed"}},
+    {"timing", "timing / ritmo", {"timing", "ritmo", "timing"}},
+
+    // Tipos de terreno / mechanics
+    {"auto", "auto level", {"auto", "auto", "level auto"}},
+    {"dual", "dual level", {"dual", "dual", "doble"}},
+    {"mini", "level mini", {"mini", "miniatura", "minisize"}},
+    {"triple", "triple speed", {"triple", "triple", "3x speed"}},
+    {"half", "half speed", {"half", "medio", "0.5x"}},
+    {"speed pad", "speed pad", {"speed pad", "speed pad", "speedup"}},
+    {"size pad", "size pad", {"size pad", "tamaño", "grow", "shrink"}},
+
+    // Elementos comunes
+    {"spike", "pincho / spike", {"spike", "pincho", "spikes"}},
+    {"portal", "portal / portal", {"portal", "portal", "portals"}},
+    {"color change", "cambio de color", {"color change", "color", "cambio"}},
+    {"thrust", "empuje / thrust", {"thrust", "empuje"}},
+    {"wind", "viento / wind", {"wind", "viento"}},
+
+    // Estados del nivel
+    {"completed", "nivel completado", {"completed", "completado", "beaten"}},
+    {"first try", "a la primera", {"first try", "a la primera", "1st try"}},
+    {"practice", "práctica", {"practice", "practica", "pt"}},
+
+    // Generales
+    {"rating", "calificación / rating", {"rating", "calificación", "rating"}},
+    {"difficulty", "dificultad", {"difficulty", "dificultad"}},
+
+    // Alias comunes que la IA pueda usar
+    {"gd", "Geometry Dash", {"gd", "geometry dash", "geodash"}},
+};
+
+// Extrae el término GD de una pregunta (busca en el diccionario kGDTerms)
+std::string extractGDTerm(std::string const& question) {
+    std::string q = question;
+    // Normalizar: minúsculas, quitar acentos simples para matching
+    for (auto& c : q) c = static_cast<char>(std::tolower(c));
+    for (auto const& term : kGDTerms) {
+        for (auto const& kw : term.keywords) {
+            std::string kwLower = kw;
+            for (auto& c : kwLower) c = static_cast<char>(std::tolower(c));
+            if (q.find(kwLower) != std::string::npos) {
+                return term.en;   // retornamos el término canónico en inglés
+            }
+        }
+    }
+    return "";
+}
+
+// Extrae IDs de nivel (patrones tipo "12345678" de 5-9 dígitos) de un texto
+std::vector<int> extractLevelIDs(std::string const& text, int maxIds = 5) {
+    std::vector<int> ids;
+    size_t n = text.size();
+    for (size_t i = 0; i + 2 < n; ++i) {
+        bool boundary = (i == 0) || !std::isalnum(static_cast<unsigned char>(text[i - 1]));
+        if (!boundary) continue;
+        if (std::tolower(static_cast<unsigned char>(text[i])) != 'i' ||
+            std::tolower(static_cast<unsigned char>(text[i + 1])) != 'd') continue;
+        size_t j = i + 2;
+        if (j < n && std::isalnum(static_cast<unsigned char>(text[j]))) continue;
+        while (j < n && (text[j] == ' ' || text[j] == ':' || text[j] == '#' || text[j] == '-')) ++j;
+        size_t ds = j;
+        while (j < n && std::isdigit(static_cast<unsigned char>(text[j]))) ++j;
+        size_t len = j - ds;
+        if (len >= 5 && len <= 9) {
+            int v = std::stoi(text.substr(ds, len));
+            if (v > 1000) {
+                // evito duplicados
+                if (std::find(ids.begin(), ids.end(), v) == ids.end()) {
+                    ids.push_back(v);
+                    if (static_cast<int>(ids.size()) >= maxIds) break;
+                }
+            }
+        }
+        i = j > 0 ? j - 1 : j;
+    }
+    return ids;
+}
+
+// Detecta si la pregunta menciona algún tipo de nivel GD desde el diccionario
+bool mentionsGDTerm(std::string const& question, std::string& outTerm) {
+    std::string term = extractGDTerm(question);
+    if (!term.empty()) {
+        outTerm = term;
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -68,6 +182,14 @@ std::string systemPrompt(Lang lang, bool concise, std::string const& grounding, 
     }
     if (!profileSummary.empty()) p += profileSummary + "\n";
     if (!grounding.empty()) p += "\nDATA:\n" + grounding;
+    // Agregamos el diccionario de términos GD para que la IA entienda términos especiales
+    std::string termDict;
+    for (auto const& t : kGDTerms) {
+        if (!termDict.empty()) termDict += " | ";
+        termDict += t.en + " (" + t.es + ")";
+    }
+    p += "\n--- Diccionario de términos GD para tu referencia ---\n" + termDict +
+         "\nUsa estos términos cuando el jugador hable de tipos de niveles (wave, ship, fluke, cube, etc.)";
     return p;
 }
 
@@ -94,6 +216,29 @@ std::vector<Ep> endpoints() {
     };
     for (auto const& e : kFallbacks) v.push_back(e);
     return v;
+}
+
+// Extrae información de nivel de una pregunta: tipo GD, IDs, y contexto breve
+struct LevelInfo {
+    std::string gdTerm;       // término tipo "wave", "cube", etc.
+    std::vector<int> levelIDs; // IDs de nivel mencionados
+    std::string levelContext; // frase contexto con "fluke", "jump", etc.
+};
+
+LevelInfo parseLevelInfo(std::string const& question) {
+    LevelInfo info;
+    // 1. Detectar término GD
+    info.gdTerm = extractGDTerm(question);
+    // 2. Extraer IDs de nivel
+    info.levelIDs = extractLevelIDs(question);
+    // 3. Contexto breve: buscar palabras como "fluke", "jump", "first try", "practice"
+    std::string q = question;
+    for (auto& c : q) c = static_cast<char>(std::tolower(c));
+    if (q.find("fluke") != std::string::npos) info.levelContext += " contexto: fluke/suerte ";
+    if (q.find("jump") != std::string::npos) info.levelContext += " contexto: salto ";
+    if (q.find("first try") != std::string::npos || q.find("a la primera") != std::string::npos) info.levelContext += " contexto: primera intentona ";
+    if (q.find("practice") != std::string::npos || q.find("practica") != std::string::npos) info.levelContext += " contexto: práctica ";
+    return info;
 }
 
 } // namespace
@@ -238,20 +383,6 @@ struct Chain : std::enable_shared_from_this<Chain> {
                 }
                 return next(msg, rate);
             }
-            if (!json) return next("invalid JSON");
-            auto data = json.unwrap();
-            if (!data.isObject()) return next("unexpected response");
-            auto choices = data["choices"];
-            if (!choices.isArray()) return next("no choices");
-            auto first = choices[0];
-            if (!first.isObject()) return next("no choices");
-            auto message = first["message"];
-            if (!message.isObject()) return next("no message");
-            auto content = message["content"].asString();
-            if (!content) return next("empty reply");
-            std::string out = txt::sanitizeForChat(stripThink(content.unwrap()));
-            if (out.empty()) return next("empty reply");
-            self->cb(true, txt::truncateUtf8(out, 3500), false);
         });
     }
 };

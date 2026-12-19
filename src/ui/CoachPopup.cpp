@@ -301,6 +301,8 @@ void CoachPopup::tick(float dt) {
         int rid = m_reqId;
         this->finishOnline(rid, false, tr(S::ERR_TIMEOUT, m_ui), false);
     }
+    // NUEVO: Actualizar label de término GD detectado cada tick
+    updateGDTermLabel();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -407,6 +409,26 @@ void CoachPopup::guardScroll() {
         }
     }
 }
+
+// --- NUEVO: Actualiza el label visual del término GD detectado ---
+void CoachPopup::updateGDTermLabel() {
+    if (!m_gdTermLabel) return;
+    // Limpiar label si no hay término detectado o si el término cambió
+    if (m_detectedGDTerm.empty()) {
+        m_gdTermLabel->setString("");
+        m_gdTermLabel->setVisible(false);
+        return;
+    }
+    // Mostrar el término con un formato corto
+    std::string display = "Modo: " + m_detectedGDTerm;
+    m_gdTermLabel->setString(display.c_str());
+    // Posicionar debajo del input (aproximadamente)
+    // El label ya fue posicionado en buildChat(), solo actualizamos el texto
+    m_gdTermLabel->setVisible(true);
+}
+// -----------------------------------------------------------
+
+void CoachPopup::scrollToBottom() {
 
 void CoachPopup::startListsLoad(bool force) {
     auto relevant = [this](bool isNlw, ListId id) {
@@ -575,6 +597,17 @@ void CoachPopup::buildChat() {
     });
     m_content->addChild(m_input);
 
+    // --- NUEVO: Label de contexto GD detectado ---
+    m_gdTermLabel = CCLabelBMFont::create("", "chatFont.fnt");
+    m_gdTermLabel->setScale(0.45f);
+    m_gdTermLabel->setColor({170, 190, 215});
+    m_gdTermLabel->setPosition({X0 + 152.f, Y0 + 2.f});
+    m_gdTermLabel->setVisible(false);
+    m_content->addChild(m_gdTermLabel);
+    // Actualizar inmediatamente (quedará vacío hasta que haya un término detectado)
+    updateGDTermLabel();
+    // -----------------------------------------
+
     auto sendMenu = CCMenu::create();
     sendMenu->setPosition({0.f, 0.f});
     m_content->addChild(sendMenu);
@@ -706,6 +739,14 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     if (m_input) { m_inInputCb = true; m_input->setString(""); m_inInputCb = false; }
     m_draft.clear();
 
+    // --- NUEVO: Extraer información de nivel de la pregunta para contexto GD ---
+    std::string gdTerm;
+    std::string levelContext;
+    brain::LevelInfo li = brain::parseLevelInfo(text);
+    if (!li.gdTerm.empty()) gdTerm = li.gdTerm;
+    levelContext = li.levelContext;
+    // -----------------------------------------------------------
+
     if (!forceOnline) {
         ChatMessage u;
         u.kind = ChatMessage::Kind::User;
@@ -721,6 +762,16 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     bool online = onlineAllowed && cfg::consent() != 2;   // auto use: declined users are not asked again automatically
     ctx.onlineAvailable = online;
     LocalAnswer la = router::answer(text, ctx);
+
+    // --- NUEVO: Si hay término GD detectado, enriquecer el contexto del profile ---
+    // Agregamos el término GD al profile summary para que la IA sepa de qué tipo de nivel habla
+    if (!gdTerm.empty()) {
+        std::string profSummary = router::compactProfile(m_profile);
+        if (!profSummary.empty()) profSummary += " ";
+        profSummary += " (tema del jugador: " + gdTerm + ")";
+        ctx.profileSummary = profSummary;  // sobreescribimos el summary existente
+    }
+    // -----------------------------------------------------------
 
     // Explicit "Online" button (forceOnline) may re-ask for consent after an earlier "No".
     bool wantOnline = onlineAllowed && (forceOnline || (cfg::consent() != 2 && (!la.data || websearch::wants(text))));
@@ -806,6 +857,17 @@ void CoachPopup::startOnline(std::string const& question, LocalAnswer const& la)
             la2.grounding += "\nWEB RESULTS (live web search, unverified - may be wrong or outdated; use only if relevant):\n" +
                              websearch::format(hits);
         }
+        // NUEVO: Iniciar carga de listas en paralelo mientras la IA responde
+        // Esto permite que los datos de AREDL/PC/NLW estén disponibles para el siguiente step
+        if (!m_listsRebuildQueued) {
+            this->defer([this] {
+                // Cargar listas solo si no estamos en tab de Chat con listas ya cargadas
+                // Pero siempre asegurarnos de que el profile tenga datos recientes
+                if (m_tab != Tab::Chat || m_listsRebuildQueued) return;
+                m_profile = profile::scan();
+                startListsLoad(false);  // force=false: keeps existing data if load fails
+            });
+        }
         this->sendAsk(rid, question, la2);
     });
 }
@@ -824,6 +886,25 @@ void CoachPopup::sendAsk(int rid, std::string const& question, LocalAnswer const
 
     m_elapsed = 0.f;      // web search time does not eat the AI timeout
     std::string profileSummary = cfg::shareProfile() ? router::compactProfile(m_profile) : std::string();
+    
+    // --- NUEVO: Enriquecer profileSummary con el término GD detectado en la pregunta ---
+    // Esto ayuda a la IA a entender de qué tipo de nivel habla el jugador (wave, fluke, cube, etc.)
+    // y a proporcionar una respuesta más precisa en contexto.
+    // Revisamos los últimos mensajes del chat en busca de términos GD
+    for (auto const& m : recent) {
+        std::string txt = m->text;
+        // Buscar términos GD simples
+        if (txt.find("wave") != std::string::npos || txt.find("fluke") != std::string::npos ||
+            txt.find("jump") != std::string::npos || txt.find("cube") != std::string::npos) {
+            // Ya fue añadido en submit(), pero por si acaso, lo agregamos aquí también
+            if (profileSummary.find("tema del jugador") == std::string::npos) {
+                profileSummary += " (tema del jugador: nivel detectado en chat)";
+            }
+            break;
+        }
+    }
+    // -----------------------------------------------------------
+    
     std::string sys = brain::systemPrompt(la.lang, cfg::concise(), la.grounding, m_focus, profileSummary);
     brain::ask(m_chatHolder, std::move(sys), std::move(turns), [this, rid](bool ok, std::string out, bool rateLimited) {
         this->finishOnline(rid, ok, std::move(out), rateLimited);

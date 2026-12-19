@@ -120,6 +120,18 @@ protected:
     bool m_listsRebuildQueued = false;
     int m_gddlGen = 0;     // bumps on Clear so a late GDDL reply cannot land in a fresh chat
 
+    // discover / library state
+    ListId m_dSrc = ListId::AREDL;
+    bool m_dNlw = false;   // Discover shows the Non-Listworthy sheet instead of AREDL/Pointercrate
+    int m_dMode = 0;       // 0 step up, 1 same, 2 warm-up, 3 browse
+    int m_dStart = 1;
+    int m_libCat = -1;
+    KbEntry const* m_libEntry = nullptr;
+
+    // Nuevos: contexto de término GD detectado en la pregunta
+    std::string m_detectedGDTerm;   // ej: "wave", "fluke", "cube", etc.
+    cocos2d::CCLabelBMFont* m_gdTermLabel = nullptr;  // label visual pequeño debajo del input
+
     // Buttons that live inside a ScrollLayer row/card. Geode hides rows outside the viewport but
     // their CCMenuItems stay tappable unless we disable them ourselves (they could steal taps
     // meant for the fixed controls outside the scroll area).
