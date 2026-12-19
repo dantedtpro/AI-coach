@@ -1,0 +1,68 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091"
+	},
+	"id": "dantedtpro.gd-coach",
+	"name": "GD Coach",
+	"version": "v2.1.0",
+	"developer": "dantedtpro",
+	"description": "An in-game coach for Geometry Dash that needs no account and no API key: real level recommendations from AREDL/Pointercrate based on your progress, level analysis, and an offline guide to triggers, decoration, the editor, practice and nerves. Optional online AI.",
+	"repository": "https://github.com/dantedtpro/gd-coach",
+	"tags": ["utility", "interface", "editor"],
+	"dependencies": {
+		"geode.node-ids": ">=v1.18.0"
+	},
+	"settings": {
+		"language": {
+			"type": "string",
+			"name": "Language",
+			"description": "Interface language. Auto uses your system language. Questions are answered in the language you write them in.",
+			"default": "auto",
+			"one-of": ["auto", "es", "en", "pt", "fr", "de"]
+		},
+		"online-enabled": {
+			"type": "bool",
+			"name": "Allow online brain",
+			"description": "Lets GD Coach use an online AI for open-ended questions. You are asked once before anything is sent. Off = fully local.",
+			"default": true
+		},
+		"share-profile": {
+			"type": "bool",
+			"name": "Share a profile summary with the online brain",
+			"description": "Sends only totals (demons, stars) and the approximate rank of your hardest Extreme. Never names, account or keys.",
+			"default": false
+		},
+		"concise": {
+			"type": "bool",
+			"name": "Short online answers",
+			"description": "Ask the online brain for brief answers.",
+			"default": false
+		},
+		"timeout-seconds": {
+			"type": "int",
+			"name": "Online timeout (seconds)",
+			"default": 25,
+			"min": 8,
+			"max": 90
+		},
+		"brain-endpoint": {
+			"type": "string",
+			"name": "Custom endpoint (advanced)",
+			"description": "OpenAI-compatible chat completions URL, e.g. a local Ollama: http://localhost:11434/v1/chat/completions. Leave empty to use the one built into the mod.",
+			"default": ""
+		},
+		"brain-model": {
+			"type": "string",
+			"name": "Custom model (advanced)",
+			"description": "Model name for the custom endpoint. Leave empty for the default.",
+			"default": ""
+		},
+		"brain-token": {
+			"type": "string",
+			"name": "Custom token (advanced)",
+			"description": "Optional bearer token for the custom endpoint. Stored locally in plain text; leave empty if you do not need one.",
+			"default": ""
+		}
+	}
+}

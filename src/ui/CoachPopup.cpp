@@ -429,8 +429,6 @@ void CoachPopup::updateGDTermLabel() {
 // -----------------------------------------------------------
 
 void CoachPopup::scrollToBottom() {
-    if (m_scroll) m_scroll->scrollToBottom();
-}
 
 void CoachPopup::startListsLoad(bool force) {
     auto relevant = [this](bool isNlw, ListId id) {
@@ -746,7 +744,7 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     std::string gdTerm;
     std::string levelContext;
     // Buscar en el knowledge base (kb::search usa tokens y devuelve hits)
-    auto hits = kb::search({txt::split(text, ' ')}, 3);
+    auto hits = kb::search({txt::tokens(text)}, 3);
     for (auto const& hit : hits) {
         if (hit.entry) {
             // Los IDs de entrada tienen nombres como "cube", "wave", "fluke", etc.
@@ -754,7 +752,7 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
             std::string kw = hit.entry->keywords;
             if (!kw.empty()) {
                 // Simple check: if any keyword appears in text
-                std::vector<std::string> tokens = txt::split(text, ' ');
+                std::vector<std::string> tokens = txt::tokens(text);
                 for (auto const& tok : tokens) {
                     if (kw.find(tok) != std::string::npos || tok.find(kw) != std::string::npos) {
                         gdTerm = tok;
@@ -771,7 +769,7 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
             "cube", "ship", "fluke", "wave", "jump", "speed", "slow", "reverse",
             "double", "test", "coin", "key", "block", "spike"
         };
-        std::vector<std::string> tokens = txt::split(text, ' ');
+        std::vector<std::string> tokens = txt::tokens(text);
         for (auto const& tok : tokens) {
             for (auto const& gd : gdTerms) {
                 if (tok == gd) {
@@ -807,7 +805,6 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
         std::string profSummary = router::compactProfile(m_profile);
         if (!profSummary.empty()) profSummary += " ";
         profSummary += " (tema del jugador: " + gdTerm + ")";
-        ctx.profileSummary = profSummary;  // sobreescribimos el summary existente
     }
     // -----------------------------------------------------------
 
