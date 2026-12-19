@@ -742,11 +742,47 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     m_draft.clear();
 
     // --- NUEVO: Extraer información de nivel de la pregunta para contexto GD ---
+    // Usar el knowledge base para detectar términos GD conocidos en el texto
     std::string gdTerm;
     std::string levelContext;
-    brain::LevelInfo li = brain::parseLevelInfo(text);
-    if (!li.gdTerm.empty()) gdTerm = li.gdTerm;
-    levelContext = li.levelContext;
+    // Buscar en el knowledge base (kb::search usa tokens y devuelve hits)
+    auto hits = kb::search({txt::split(text, ' ')}, 3);
+    for (auto const& hit : hits) {
+        if (hit.entry) {
+            // Los IDs de entrada tienen nombres como "cube", "wave", "fluke", etc.
+            // Recolectar términos que coincidan
+            std::string kw = hit.entry->keywords;
+            if (!kw.empty()) {
+                // Simple check: if any keyword appears in text
+                std::vector<std::string> tokens = txt::split(text, ' ');
+                for (auto const& tok : tokens) {
+                    if (kw.find(tok) != std::string::npos || tok.find(kw) != std::string::npos) {
+                        gdTerm = tok;
+                        break;
+                    }
+                }
+            }
+            if (!gdTerm.empty()) break;
+        }
+    }
+    // Si no se detectó término KB, buscar términos GD básicos en el texto
+    if (gdTerm.empty()) {
+        std::vector<std::string> gdTerms = {
+            "cube", "ship", "fluke", "wave", "jump", "speed", "slow", "reverse",
+            "double", "test", "coin", "key", "block", "spike"
+        };
+        std::vector<std::string> tokens = txt::split(text, ' ');
+        for (auto const& tok : tokens) {
+            for (auto const& gd : gdTerms) {
+                if (tok == gd) {
+                    gdTerm = gd;
+                    break;
+                }
+            }
+            if (!gdTerm.empty()) break;
+        }
+    }
+    levelContext = gdTerm.empty() ? "" : gdTerm;
     // -----------------------------------------------------------
 
     if (!forceOnline) {
