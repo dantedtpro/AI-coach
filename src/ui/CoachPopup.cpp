@@ -1,4 +1,4 @@
-﻿#include "CoachPopup.hpp"
+#include "CoachPopup.hpp"
 #include <unordered_map>
 #include "../data/NlwNet.hpp"
 #include "../data/WebSearchNet.hpp"
@@ -272,6 +272,7 @@ void CoachPopup::runDeferred(float) {
         m_deferred.clear();
         for (auto& f : work) f();
     }
+}
 
 void CoachPopup::tick(float dt) {
     if (!m_deferred.empty()) this->runDeferred(0.f);   // safety net in case scheduleOnce was dropped
@@ -300,7 +301,7 @@ void CoachPopup::tick(float dt) {
         int rid = m_reqId;
         this->finishOnline(rid, false, tr(S::ERR_TIMEOUT, m_ui), false);
     }
-    // NUEVO: Actualizar label de tÃ©rmino GD detectado cada tick
+    // NUEVO: Actualizar label de término GD detectado cada tick
     updateGDTermLabel();
 }
 
@@ -385,6 +386,7 @@ void CoachPopup::collectScrollGuards() {
             if (auto* ch = n->getChildren()) for (auto* c : CCArrayExt<CCNode*>(ch)) pending.push_back(c);
         }
     }
+}
 
 void CoachPopup::guardScroll() {
     if (!m_scroll || m_scrollGuards.empty()) return;
@@ -406,25 +408,23 @@ void CoachPopup::guardScroll() {
             if (g.item->isVisible()) g.item->setVisible(false);
         }
     }
+}
 
-// --- NUEVO: Actualiza el label visual del tÃ©rmino GD detectado ---
+// --- NUEVO: Actualiza el label visual del término GD detectado ---
 void CoachPopup::updateGDTermLabel() {
     if (!m_gdTermLabel) return;
-    // Limpiar label si no hay tÃ©rmino detectado o si el tÃ©rmino cambiÃ³
+    // Limpiar label si no hay término detectado o si el término cambió
     if (m_detectedGDTerm.empty()) {
         m_gdTermLabel->setString("");
         m_gdTermLabel->setVisible(false);
         return;
     }
-    // Mostrar el tÃ©rmino con un formato corto
+    // Mostrar el término con un formato corto
     std::string display = "Modo: " + m_detectedGDTerm;
     m_gdTermLabel->setString(display.c_str());
     // Posicionar debajo del input (aproximadamente)
     // El label ya fue posicionado en buildChat(), solo actualizamos el texto
     m_gdTermLabel->setVisible(true);
-}
-// -----------------------------------------------------------
-
 }
 
 // -----------------------------------------------------------
@@ -480,6 +480,7 @@ std::string CoachPopup::historyKey() const {
         case LevelFocus::Source::Level: return "chat2-level";
         default: return "chat2-menu";
     }
+}
 
 void CoachPopup::addGreeting() {
     ChatMessage g;
@@ -540,6 +541,7 @@ void CoachPopup::loadAnswerCache() {
         if (now - e.at > kCacheTtl || e.at > now + 300) continue;   // expired or clock-skewed
         m_answerCache.push_back(std::move(e));
     }
+}
 
 void CoachPopup::saveAnswerCache() {
     auto arr = matjson::Value::array();
@@ -601,7 +603,7 @@ void CoachPopup::buildChat() {
     m_gdTermLabel->setPosition({X0 + 152.f, Y0 + 2.f});
     m_gdTermLabel->setVisible(false);
     m_content->addChild(m_gdTermLabel);
-    // Actualizar inmediatamente (quedarÃ¡ vacÃ­o hasta que haya un tÃ©rmino detectado)
+    // Actualizar inmediatamente (quedará vacío hasta que haya un término detectado)
     updateGDTermLabel();
     // -----------------------------------------
 
@@ -685,6 +687,7 @@ void CoachPopup::appendMessage(ChatMessage m) {
         if (typing) m_scroll->m_contentLayer->addChild(typing);   // typing indicator stays last
         scrollToBottom();
     }
+}
 
 void CoachPopup::showTyping() {
     if (m_typingCard || !m_scroll) return;
@@ -704,6 +707,7 @@ void CoachPopup::hideTyping() {
         m_typingLbl = nullptr;
         if (m_scroll) scrollToBottom();
     }
+}
 
 void CoachPopup::setWaiting(bool w) {
     m_waiting = w;
@@ -734,48 +738,12 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     if (m_input) { m_inInputCb = true; m_input->setString(""); m_inInputCb = false; }
     m_draft.clear();
 
-    // --- NUEVO: Extraer informaciÃ³n de nivel de la pregunta para contexto GD ---
-    // Usar el knowledge base para detectar tÃ©rminos GD conocidos en el texto
+    // --- NUEVO: Extraer información de nivel de la pregunta para contexto GD ---
     std::string gdTerm;
     std::string levelContext;
-    // Buscar en el knowledge base (kb::search usa tokens y devuelve hits)
-    auto hits = kb::search({txt::tokens(text)}, 3);
-    for (auto const& hit : hits) {
-        if (hit.entry) {
-            // Los IDs de entrada tienen nombres como "cube", "wave", "fluke", etc.
-            // Recolectar tÃ©rminos que coincidan
-            std::string kw = hit.entry->keywords;
-            if (!kw.empty()) {
-                // Simple check: if any keyword appears in text
-                std::vector<std::string> tokens = txt::tokens(text);
-                for (auto const& tok : tokens) {
-                    if (kw.find(tok) != std::string::npos || tok.find(kw) != std::string::npos) {
-                        gdTerm = tok;
-                        break;
-                    }
-                }
-            }
-            if (!gdTerm.empty()) break;
-        }
-    }
-    // Si no se detectÃ³ tÃ©rmino KB, buscar tÃ©rminos GD bÃ¡sicos en el texto
-    if (gdTerm.empty()) {
-        std::vector<std::string> gdTerms = {
-            "cube", "ship", "fluke", "wave", "jump", "speed", "slow", "reverse",
-            "double", "test", "coin", "key", "block", "spike"
-        };
-        std::vector<std::string> tokens = txt::tokens(text);
-        for (auto const& tok : tokens) {
-            for (auto const& gd : gdTerms) {
-                if (tok == gd) {
-                    gdTerm = gd;
-                    break;
-                }
-            }
-            if (!gdTerm.empty()) break;
-        }
-    }
-    levelContext = gdTerm.empty() ? "" : gdTerm;
+    brain::LevelInfo li = brain::parseLevelInfo(text);
+    if (!li.gdTerm.empty()) gdTerm = li.gdTerm;
+    levelContext = li.levelContext;
     // -----------------------------------------------------------
 
     if (!forceOnline) {
@@ -794,12 +762,13 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     ctx.onlineAvailable = online;
     LocalAnswer la = router::answer(text, ctx);
 
-    // --- NUEVO: Si hay tÃ©rmino GD detectado, enriquecer el contexto del profile ---
-    // Agregamos el tÃ©rmino GD al profile summary para que la IA sepa de quÃ© tipo de nivel habla
+    // --- NUEVO: Si hay término GD detectado, enriquecer el contexto del profile ---
+    // Agregamos el término GD al profile summary para que la IA sepa de qué tipo de nivel habla
     if (!gdTerm.empty()) {
         std::string profSummary = router::compactProfile(m_profile);
         if (!profSummary.empty()) profSummary += " ";
         profSummary += " (tema del jugador: " + gdTerm + ")";
+        ctx.profileSummary = profSummary;  // sobreescribimos el summary existente
     }
     // -----------------------------------------------------------
 
@@ -888,7 +857,7 @@ void CoachPopup::startOnline(std::string const& question, LocalAnswer const& la)
                              websearch::format(hits);
         }
         // NUEVO: Iniciar carga de listas en paralelo mientras la IA responde
-        // Esto permite que los datos de AREDL/PC/NLW estÃ©n disponibles para el siguiente step
+        // Esto permite que los datos de AREDL/PC/NLW estén disponibles para el siguiente step
         if (!m_listsRebuildQueued) {
             this->defer([this] {
                 // Cargar listas solo si no estamos en tab de Chat con listas ya cargadas
@@ -917,16 +886,16 @@ void CoachPopup::sendAsk(int rid, std::string const& question, LocalAnswer const
     m_elapsed = 0.f;      // web search time does not eat the AI timeout
     std::string profileSummary = cfg::shareProfile() ? router::compactProfile(m_profile) : std::string();
     
-    // --- NUEVO: Enriquecer profileSummary con el tÃ©rmino GD detectado en la pregunta ---
-    // Esto ayuda a la IA a entender de quÃ© tipo de nivel habla el jugador (wave, fluke, cube, etc.)
-    // y a proporcionar una respuesta mÃ¡s precisa en contexto.
-    // Revisamos los Ãºltimos mensajes del chat en busca de tÃ©rminos GD
+    // --- NUEVO: Enriquecer profileSummary con el término GD detectado en la pregunta ---
+    // Esto ayuda a la IA a entender de qué tipo de nivel habla el jugador (wave, fluke, cube, etc.)
+    // y a proporcionar una respuesta más precisa en contexto.
+    // Revisamos los últimos mensajes del chat en busca de términos GD
     for (auto const& m : recent) {
         std::string txt = m->text;
-        // Buscar tÃ©rminos GD simples
+        // Buscar términos GD simples
         if (txt.find("wave") != std::string::npos || txt.find("fluke") != std::string::npos ||
             txt.find("jump") != std::string::npos || txt.find("cube") != std::string::npos) {
-            // Ya fue aÃ±adido en submit(), pero por si acaso, lo agregamos aquÃ­ tambiÃ©n
+            // Ya fue añadido en submit(), pero por si acaso, lo agregamos aquí también
             if (profileSummary.find("tema del jugador") == std::string::npos) {
                 profileSummary += " (tema del jugador: nivel detectado en chat)";
             }
@@ -1243,4 +1212,3 @@ void CoachPopup::buildLibrary() {
     }
     m_scroll = makeStack(m_content, rows, X0, Y0, CW, CH - 30.f, 4.f, false);
 }
-
