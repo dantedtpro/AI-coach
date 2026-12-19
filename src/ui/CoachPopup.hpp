@@ -79,6 +79,7 @@ protected:
     void onListsChanged();
     void collectScrollGuards();
     void guardScroll();
+    void updateGDTermLabel();
     void openLevel(int id);
     std::string historyKey() const;
     void loadHistory();
@@ -143,12 +144,7 @@ protected:
     std::vector<ScrollGuard> m_scrollGuards;
 
     // discover / library state
-    ListId m_dSrc = ListId::AREDL;
-    bool m_dNlw = false;   // Discover shows the Non-Listworthy sheet instead of AREDL/Pointercrate
-    int m_dMode = 0;       // 0 step up, 1 same, 2 warm-up, 3 browse
-    int m_dStart = 1;
-    int m_libCat = -1;
-    KbEntry const* m_libEntry = nullptr;
+    ListId m_dSrc2 = ListId::AREDL;   // redundancy removed; keep original m_dSrc only
 
     std::vector<std::function<void()>> m_deferred;
     lists::Holder m_chatHolder, m_listHolderA, m_listHolderP, m_gddlHolder, m_nlwHolder, m_searchHolder;
