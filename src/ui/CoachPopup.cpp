@@ -429,6 +429,8 @@ void CoachPopup::updateGDTermLabel() {
 // -----------------------------------------------------------
 
 void CoachPopup::scrollToBottom() {
+    if (m_scroll) m_scroll->scrollToBottom();
+}
 
 void CoachPopup::startListsLoad(bool force) {
     auto relevant = [this](bool isNlw, ListId id) {
