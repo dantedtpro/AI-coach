@@ -11,11 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Apply fixes from v2.2.4
+        run: |
+          Copy-Item -Path "D:\a\AI-coach\AI-coach\..\gd-coach-v2_2_4\gd-coach\src\ui\CoachPopup.cpp" -Destination "src\ui\CoachPopup.cpp" -Force
+
       - name: Build Mod
         id: build
         uses: geode-sdk/build-geode-mod@main
         with:
-          sdk: latest
+          sdk: latest   # pin to a release tag once you have a green build
 
       - uses: actions/upload-artifact@v4
         with:
