@@ -741,9 +741,41 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     // --- NUEVO: Extraer información de nivel de la pregunta para contexto GD ---
     std::string gdTerm;
     std::string levelContext;
-    brain::LevelInfo li = brain::parseLevelInfo(text);
-    if (!li.gdTerm.empty()) gdTerm = li.gdTerm;
-    levelContext = li.levelContext;
+    // Usar kb::search con tokens de texto para detectar términos GD
+    auto hits = kb::search({txt::tokens(text)}, 3);
+    for (auto const& hit : hits) {
+        if (hit.entry) {
+            std::string kw = hit.entry->keywords;
+            if (!kw.empty()) {
+                std::vector<std::string> tokens = txt::tokens(text);
+                for (auto const& tok : tokens) {
+                    if (kw.find(tok) != std::string::npos || tok.find(kw) != std::string::npos) {
+                        gdTerm = tok;
+                        break;
+                    }
+                }
+            }
+            if (!gdTerm.empty()) break;
+        }
+    }
+    // Si no se detectó término KB, buscar términos GD básicos en el texto
+    if (gdTerm.empty()) {
+        std::vector<std::string> gdTerms = {
+            "cube", "ship", "fluke", "wave", "jump", "speed", "slow", "reverse",
+            "double", "test", "coin", "key", "block", "spike"
+        };
+        std::vector<std::string> tokens = txt::tokens(text);
+        for (auto const& tok : tokens) {
+            for (auto const& gd : gdTerms) {
+                if (tok == gd) {
+                    gdTerm = gd;
+                    break;
+                }
+            }
+            if (!gdTerm.empty()) break;
+        }
+    }
+    levelContext = gdTerm.empty() ? "" : gdTerm;
     // -----------------------------------------------------------
 
     if (!forceOnline) {
@@ -763,12 +795,10 @@ void CoachPopup::submit(std::string text, bool forceOnline) {
     LocalAnswer la = router::answer(text, ctx);
 
     // --- NUEVO: Si hay término GD detectado, enriquecer el contexto del profile ---
-    // Agregamos el término GD al profile summary para que la IA sepa de qué tipo de nivel habla
     if (!gdTerm.empty()) {
         std::string profSummary = router::compactProfile(m_profile);
         if (!profSummary.empty()) profSummary += " ";
         profSummary += " (tema del jugador: " + gdTerm + ")";
-        ctx.profileSummary = profSummary;  // sobreescribimos el summary existente
     }
     // -----------------------------------------------------------
 
